@@ -37,7 +37,8 @@ use crate::zip::ZipWriter;
 const STREAM_CHUNK_SIZE: usize = 64 * 1024;
 /// Inline SVG is an image to `<img>`, but a script-capable document when
 /// opened directly; this keeps it inert there.
-const SVG_INLINE_CSP: &str = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox";
+const SVG_INLINE_CSP: &str =
+    "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox";
 /// Folder downloads can far exceed the delete path's 1000-object cap.
 const MAX_ZIP_ENTRIES: usize = 10_000;
 const ZIP_TICKET_TTL: Duration = Duration::from_secs(5 * 60);
@@ -57,10 +58,22 @@ const MAX_PRESIGN_TTL: u64 = 604_800;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/download/{connection_id}/{bucket}/url", get(presigned_url))
-        .route("/api/download/{connection_id}/{bucket}/object", get(download_object))
-        .route("/api/download/{connection_id}/{bucket}/batch-zip-ticket", post(create_batch_zip_ticket))
-        .route("/api/download/{connection_id}/{bucket}/batch-zip", get(download_batch_zip))
+        .route(
+            "/api/download/{connection_id}/{bucket}/url",
+            get(presigned_url),
+        )
+        .route(
+            "/api/download/{connection_id}/{bucket}/object",
+            get(download_object),
+        )
+        .route(
+            "/api/download/{connection_id}/{bucket}/batch-zip-ticket",
+            post(create_batch_zip_ticket),
+        )
+        .route(
+            "/api/download/{connection_id}/{bucket}/batch-zip",
+            get(download_batch_zip),
+        )
 }
 
 #[derive(Clone, Debug)]
@@ -113,7 +126,9 @@ impl ZipTickets {
         let now = Instant::now();
         let mut tickets = self.tickets.lock().unwrap();
         Self::prune(&mut tickets, now);
-        tickets.remove(token).filter(|ticket| ticket.expires_at > now)
+        tickets
+            .remove(token)
+            .filter(|ticket| ticket.expires_at > now)
     }
 }
 
@@ -192,7 +207,12 @@ async fn presigned_url(
 /// types the previews render. Anything else (HTML, XML, scripts) could run
 /// with the app's session, so it is only ever an attachment.
 fn is_inline_safe(content_type: &str) -> bool {
-    let mime = content_type.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+    let mime = content_type
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
     match mime.split_once('/') {
         Some(("image" | "video" | "audio", subtype)) => !subtype.is_empty(),
         _ => matches!(mime.as_str(), "application/pdf" | "text/plain"),
@@ -200,7 +220,12 @@ fn is_inline_safe(content_type: &str) -> bool {
 }
 
 fn is_svg(content_type: &str) -> bool {
-    content_type.split(';').next().unwrap_or_default().trim().eq_ignore_ascii_case("image/svg+xml")
+    content_type
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .eq_ignore_ascii_case("image/svg+xml")
 }
 
 /// Stream one object, passing `Range` through so media seeking works.
@@ -240,7 +265,12 @@ async fn download_object(
         })?;
 
     let mut content_type = validate_content_type(query.content_type.as_deref())
-        .or_else(|| response.content_type().filter(|t| !t.is_empty()).map(str::to_string))
+        .or_else(|| {
+            response
+                .content_type()
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+        })
         .filter(|t| HeaderValue::from_str(t).is_ok())
         .unwrap_or_else(|| "application/octet-stream".to_string());
     let inline = query.disposition.as_deref() == Some("inline") && is_inline_safe(&content_type);
@@ -256,29 +286,50 @@ async fn download_object(
         };
         build_content_disposition("attachment", filename)
     };
-    let accept_ranges = response.accept_ranges().filter(|v| !v.is_empty()).unwrap_or("bytes");
+    let accept_ranges = response
+        .accept_ranges()
+        .filter(|v| !v.is_empty())
+        .unwrap_or("bytes");
     let mut out = HeaderMap::new();
     if inline && is_svg(&content_type) {
-        out.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(SVG_INLINE_CSP));
+        out.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(SVG_INLINE_CSP),
+        );
     }
-    out.insert(header::CONTENT_TYPE, HeaderValue::from_str(&content_type).map_err(anyhow::Error::from)?);
-    out.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    out.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_str(&content_type).map_err(anyhow::Error::from)?,
+    );
+    out.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
     out.insert(
         header::CONTENT_DISPOSITION,
         HeaderValue::from_str(&disposition).map_err(anyhow::Error::from)?,
     );
-    out.insert(header::ACCEPT_RANGES, HeaderValue::from_str(accept_ranges).map_err(anyhow::Error::from)?);
+    out.insert(
+        header::ACCEPT_RANGES,
+        HeaderValue::from_str(accept_ranges).map_err(anyhow::Error::from)?,
+    );
     if let Some(length) = response.content_length() {
         out.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
     }
     let status = match response.content_range().filter(|r| !r.is_empty()) {
         Some(range) => {
-            out.insert(header::CONTENT_RANGE, HeaderValue::from_str(range).map_err(anyhow::Error::from)?);
+            out.insert(
+                header::CONTENT_RANGE,
+                HeaderValue::from_str(range).map_err(anyhow::Error::from)?,
+            );
             StatusCode::PARTIAL_CONTENT
         }
         None => StatusCode::OK,
     };
-    let body = Body::from_stream(ReaderStream::with_capacity(response.body.into_async_read(), STREAM_CHUNK_SIZE));
+    let body = Body::from_stream(ReaderStream::with_capacity(
+        response.body.into_async_read(),
+        STREAM_CHUNK_SIZE,
+    ));
     Ok((status, out, body).into_response())
 }
 
@@ -289,17 +340,26 @@ fn validate_zip_entry_name(name: &str) -> Result<(), AppError> {
     if name.starts_with('/') {
         return Err(AppError::bad_request("Archive entry name must be relative"));
     }
-    if name.split('/').any(|segment| matches!(segment, "" | "." | "..")) {
+    if name
+        .split('/')
+        .any(|segment| matches!(segment, "" | "." | ".."))
+    {
         return Err(AppError::bad_request("Invalid archive entry name"));
     }
     if has_unsafe_chars(name) {
-        return Err(AppError::bad_request("Invalid character in archive entry name"));
+        return Err(AppError::bad_request(
+            "Invalid character in archive entry name",
+        ));
     }
     if name == ERROR_MANIFEST_NAME {
-        return Err(AppError::bad_request(format!("Reserved archive entry name: {name}")));
+        return Err(AppError::bad_request(format!(
+            "Reserved archive entry name: {name}"
+        )));
     }
     if name.len() > MAX_KEY_BYTES {
-        return Err(AppError::bad_request("Archive entry name exceeds 1024 bytes"));
+        return Err(AppError::bad_request(
+            "Archive entry name exceeds 1024 bytes",
+        ));
     }
     Ok(())
 }
@@ -314,7 +374,9 @@ async fn create_batch_zip_ticket(
         return Err(AppError::bad_request("No objects to download"));
     }
     if requested.len() > MAX_ZIP_ENTRIES {
-        return Err(AppError::bad_request(format!("Too many objects: limit is {MAX_ZIP_ENTRIES}")));
+        return Err(AppError::bad_request(format!(
+            "Too many objects: limit is {MAX_ZIP_ENTRIES}"
+        )));
     }
     let mut names = std::collections::HashSet::new();
     let mut entries = Vec::with_capacity(requested.len());
@@ -323,7 +385,10 @@ async fn create_batch_zip_ticket(
         validate_zip_entry_name(&entry.name)?;
         // Duplicate archive paths would make an ambiguous ZIP.
         if !names.insert(entry.name.clone()) {
-            return Err(AppError::bad_request(format!("Duplicate archive entry name: {}", entry.name)));
+            return Err(AppError::bad_request(format!(
+                "Duplicate archive entry name: {}",
+                entry.name
+            )));
         }
         entries.push(ZipEntry {
             key,
@@ -368,18 +433,26 @@ async fn download_batch_zip(
 
     let (tx, mut rx) = mpsc::channel::<Bytes>(ZIP_CHANNEL_DEPTH);
     tokio::spawn(stream_zip(context.client, bucket, ticket.entries, tx));
-    let stream = futures::stream::poll_fn(move |cx| rx.poll_recv(cx).map(|chunk| chunk.map(Ok::<_, Infallible>)));
+    let stream = futures::stream::poll_fn(move |cx| {
+        rx.poll_recv(cx).map(|chunk| chunk.map(Ok::<_, Infallible>))
+    });
     let disposition = build_content_disposition("attachment", &ticket.archive_name);
     Ok((
         [
-            (header::CONTENT_TYPE, HeaderValue::from_static("application/zip")),
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/zip"),
+            ),
             (
                 header::CONTENT_DISPOSITION,
                 HeaderValue::from_str(&disposition).map_err(anyhow::Error::from)?,
             ),
             (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
             // Keep nginx from buffering the archive when deployed behind it.
-            (header::HeaderName::from_static("x-accel-buffering"), HeaderValue::from_static("no")),
+            (
+                header::HeaderName::from_static("x-accel-buffering"),
+                HeaderValue::from_static("no"),
+            ),
         ],
         Body::from_stream(stream),
     )
@@ -406,7 +479,12 @@ async fn get_entry(
 }
 
 /// Writes the archive into `tx`; stops quietly once the client goes away.
-async fn stream_zip(client: Client, bucket: String, entries: Vec<ZipEntry>, tx: mpsc::Sender<Bytes>) {
+async fn stream_zip(
+    client: Client,
+    bucket: String,
+    entries: Vec<ZipEntry>,
+    tx: mpsc::Sender<Bytes>,
+) {
     let send = |bytes: Vec<u8>| {
         let tx = tx.clone();
         async move { bytes.is_empty() || tx.send(Bytes::from(bytes)).await.is_ok() }
@@ -424,7 +502,10 @@ async fn stream_zip(client: Client, bucket: String, entries: Vec<ZipEntry>, tx: 
         let modified = response.last_modified().map_or_else(now_secs, |t| t.secs());
         // Refuse to resume if the object changes underneath: bytes from two
         // versions would silently corrupt the entry.
-        let etag = response.e_tag().filter(|e| !e.is_empty()).map(str::to_string);
+        let etag = response
+            .e_tag()
+            .filter(|e| !e.is_empty())
+            .map(str::to_string);
         if !send(zip.begin_entry(&entry.name, modified)).await {
             return;
         }
@@ -450,7 +531,10 @@ async fn stream_zip(client: Client, bucket: String, entries: Vec<ZipEntry>, tx: 
                     match get_entry(&client, &bucket, entry, offset, etag.as_deref()).await {
                         Ok(resumed) => body = resumed.body,
                         Err(retry) => {
-                            errors.push(format!("{}: truncated at {offset} bytes; resume failed: {retry}", entry.name));
+                            errors.push(format!(
+                                "{}: truncated at {offset} bytes; resume failed: {retry}",
+                                entry.name
+                            ));
                             break;
                         }
                     }
@@ -463,7 +547,10 @@ async fn stream_zip(client: Client, bucket: String, entries: Vec<ZipEntry>, tx: 
     }
     if !errors.is_empty() {
         error!("Batch zip finished with {} failed object(s)", errors.len());
-        let mut manifest = format!("{} object(s) could not be added to this archive:\n\n", errors.len());
+        let mut manifest = format!(
+            "{} object(s) could not be added to this archive:\n\n",
+            errors.len()
+        );
         for line in &errors {
             manifest.push_str(&format!("- {line}\n"));
         }
@@ -492,10 +579,25 @@ mod tests {
 
     #[test]
     fn only_passive_types_are_served_inline() {
-        for t in ["image/png", "IMAGE/JPEG", "image/svg+xml", "video/mp4", "audio/mpeg", "application/pdf", "text/plain; charset=utf-8"] {
+        for t in [
+            "image/png",
+            "IMAGE/JPEG",
+            "image/svg+xml",
+            "video/mp4",
+            "audio/mpeg",
+            "application/pdf",
+            "text/plain; charset=utf-8",
+        ] {
             assert!(is_inline_safe(t), "{t}");
         }
-        for t in ["text/html", "application/xhtml+xml", "text/xml", "application/javascript", "image/", "application/octet-stream"] {
+        for t in [
+            "text/html",
+            "application/xhtml+xml",
+            "text/xml",
+            "application/javascript",
+            "image/",
+            "application/octet-stream",
+        ] {
             assert!(!is_inline_safe(t), "{t}");
         }
         assert!(is_svg("Image/SVG+XML; charset=utf-8") && !is_svg("image/png"));
@@ -513,13 +615,21 @@ mod tests {
             .collect();
         if let Some(n) = fail_after {
             frames.truncate(n);
-            frames.push(Err(std::io::Error::new(std::io::ErrorKind::ConnectionReset, "connection dropped mid-body")));
+            frames.push(Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionReset,
+                "connection dropped mid-body",
+            )));
         }
-        ByteStream::from_body_1_x(http_body_util::StreamBody::new(futures::stream::iter(frames)))
+        ByteStream::from_body_1_x(http_body_util::StreamBody::new(futures::stream::iter(
+            frames,
+        )))
     }
 
     fn output(data: Vec<u8>, fail_after: Option<usize>) -> GetObjectOutput {
-        GetObjectOutput::builder().body(body(data, fail_after)).e_tag("\"abc123\"").build()
+        GetObjectOutput::builder()
+            .body(body(data, fail_after))
+            .e_tag("\"abc123\"")
+            .build()
     }
 
     fn entry(key: &str, name: &str) -> ZipEntry {
@@ -552,7 +662,11 @@ mod tests {
     #[tokio::test]
     async fn streams_objects_and_lists_failures_in_a_manifest() {
         let ok = mock!(Client::get_object)
-            .match_requests(|r| r.bucket() == Some("example-bucket") && r.key() == Some("folder/file.txt") && r.range().is_none())
+            .match_requests(|r| {
+                r.bucket() == Some("example-bucket")
+                    && r.key() == Some("folder/file.txt")
+                    && r.range().is_none()
+            })
             .then_output(|| output(b"hello streaming zip".to_vec(), None));
         let missing = mock!(Client::get_object)
             .match_requests(|r| r.key() == Some("folder/gone.txt"))
@@ -561,15 +675,35 @@ mod tests {
                     .code("NoSuchKey")
                     .message("The specified key does not exist.")
                     .build();
-                GetObjectError::NoSuchKey(aws_sdk_s3::types::error::NoSuchKey::builder().meta(meta).build())
+                GetObjectError::NoSuchKey(
+                    aws_sdk_s3::types::error::NoSuchKey::builder()
+                        .meta(meta)
+                        .build(),
+                )
             });
         let client = mock_client!(aws_sdk_s3, RuleMode::MatchAny, [&ok, &missing]);
-        let files = collect_zip(client, vec![entry("folder/file.txt", "file.txt"), entry("folder/gone.txt", "gone.txt")]).await;
-        assert_eq!(files[0], ("file.txt".to_string(), b"hello streaming zip".to_vec()));
+        let files = collect_zip(
+            client,
+            vec![
+                entry("folder/file.txt", "file.txt"),
+                entry("folder/gone.txt", "gone.txt"),
+            ],
+        )
+        .await;
+        assert_eq!(
+            files[0],
+            ("file.txt".to_string(), b"hello streaming zip".to_vec())
+        );
         assert_eq!(files[1].0, ERROR_MANIFEST_NAME);
         let manifest = String::from_utf8(files[1].1.clone()).unwrap();
-        assert!(manifest.starts_with("1 object(s) could not be added"), "{manifest}");
-        assert!(manifest.contains("- folder/gone.txt: NoSuchKey"), "{manifest}");
+        assert!(
+            manifest.starts_with("1 object(s) could not be added"),
+            "{manifest}"
+        );
+        assert!(
+            manifest.contains("- folder/gone.txt: NoSuchKey"),
+            "{manifest}"
+        );
     }
 
     #[tokio::test]
@@ -578,7 +712,9 @@ mod tests {
             .match_requests(|r| r.range().is_none())
             .then_output(|| output(content(), Some(1)));
         let resume = mock!(Client::get_object)
-            .match_requests(|r| r.range() == Some("bytes=65536-") && r.if_match() == Some("\"abc123\""))
+            .match_requests(|r| {
+                r.range() == Some("bytes=65536-") && r.if_match() == Some("\"abc123\"")
+            })
             .then_output(|| output(content()[STREAM_CHUNK_SIZE..].to_vec(), None));
         let client = mock_client!(aws_sdk_s3, RuleMode::MatchAny, [&first, &resume]);
         let files = collect_zip(client, vec![entry("folder/file.txt", "file.txt")]).await;
@@ -598,9 +734,18 @@ mod tests {
         let files = collect_zip(client, vec![entry("folder/file.txt", "file.txt")]).await;
         assert_eq!(resume.num_calls(), MAX_MEMBER_RESUMES);
         assert_eq!(files.len(), 2);
-        assert_eq!(files[0], ("file.txt".to_string(), content()[..STREAM_CHUNK_SIZE].to_vec()));
+        assert_eq!(
+            files[0],
+            (
+                "file.txt".to_string(),
+                content()[..STREAM_CHUNK_SIZE].to_vec()
+            )
+        );
         let manifest = String::from_utf8(files[1].1.clone()).unwrap();
-        assert!(manifest.contains("file.txt: truncated at 65536 bytes"), "{manifest}");
+        assert!(
+            manifest.contains("file.txt: truncated at 65536 bytes"),
+            "{manifest}"
+        );
     }
 
     #[test]
@@ -608,7 +753,16 @@ mod tests {
         for ok in ["a.txt", "dir/sub/b.txt", "..hidden/x"] {
             assert!(validate_zip_entry_name(ok).is_ok(), "{ok}");
         }
-        for bad in ["", "/abs", "a//b", "a/./b", "../x", "a\\b", "a\tb", ERROR_MANIFEST_NAME] {
+        for bad in [
+            "",
+            "/abs",
+            "a//b",
+            "a/./b",
+            "../x",
+            "a\\b",
+            "a\tb",
+            ERROR_MANIFEST_NAME,
+        ] {
             assert!(validate_zip_entry_name(bad).is_err(), "{bad:?}");
         }
         assert!(validate_zip_entry_name(&"x".repeat(1025)).is_err());
@@ -643,7 +797,10 @@ mod tests {
         let url = format!("/api/download/{}/b/batch-zip-ticket", saved.id);
         let cases = [
             (json!({ "entries": [] }), "No objects to download"),
-            (json!({ "entries": [{ "key": "/a", "name": "a" }] }), "Absolute paths not allowed"),
+            (
+                json!({ "entries": [{ "key": "/a", "name": "a" }] }),
+                "Absolute paths not allowed",
+            ),
             (
                 json!({ "entries": [{ "key": "a", "name": "x" }, { "key": "b", "name": "x" }] }),
                 "Duplicate archive entry name: x",
@@ -651,24 +808,42 @@ mod tests {
         ];
         for (body, error) in cases {
             let (status, response) = app.authed(Method::POST, &url, Some(body)).await;
-            assert_eq!((status, response), (StatusCode::BAD_REQUEST, json!({ "error": error })));
+            assert_eq!(
+                (status, response),
+                (StatusCode::BAD_REQUEST, json!({ "error": error }))
+            );
         }
 
         let (status, response) = app
-            .authed(Method::POST, &url, Some(json!({ "entries": [{ "key": "a", "name": "a" }], "archiveName": "Folder" })))
+            .authed(
+                Method::POST,
+                &url,
+                Some(json!({ "entries": [{ "key": "a", "name": "a" }], "archiveName": "Folder" })),
+            )
             .await;
         assert_eq!(status, StatusCode::OK);
         let ticket = response["ticket"].as_str().unwrap();
         let (status, response) = app
-            .authed(Method::GET, &format!("/api/download/{}/other/batch-zip?ticket={ticket}", saved.id), None)
+            .authed(
+                Method::GET,
+                &format!("/api/download/{}/other/batch-zip?ticket={ticket}", saved.id),
+                None,
+            )
             .await;
         assert_eq!(
             (status, response),
-            (StatusCode::NOT_FOUND, json!({ "error": "Download ticket not found or expired" })),
+            (
+                StatusCode::NOT_FOUND,
+                json!({ "error": "Download ticket not found or expired" })
+            ),
             "a ticket only works for its own bucket, and is used up by the attempt"
         );
         let (status, _) = app
-            .authed(Method::GET, &format!("/api/download/{}/b/batch-zip?ticket={ticket}", saved.id), None)
+            .authed(
+                Method::GET,
+                &format!("/api/download/{}/b/batch-zip?ticket={ticket}", saved.id),
+                None,
+            )
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }

@@ -7,7 +7,11 @@ pub const DEFAULT_PORT: u16 = 8170;
 /// Settings also come from `S3BROWSER_*` environment variables (a `.env` in
 /// the working directory is loaded first) and `~/.s3browser/config.toml`.
 #[derive(Parser)]
-#[command(name = "s3browser", version, about = "S3-compatible file manager and indexing CLI")]
+#[command(
+    name = "s3browser",
+    version,
+    about = "S3-compatible file manager and indexing CLI"
+)]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Commands,
@@ -69,8 +73,9 @@ impl Default for BindAddress {
 }
 
 fn parse_port(raw: &str, bind: &str) -> Result<u16, String> {
-    raw.parse()
-        .map_err(|_| format!("Invalid bind address \"{bind}\": port must be a number from 0 to 65535"))
+    raw.parse().map_err(|_| {
+        format!("Invalid bind address \"{bind}\": port must be a number from 0 to 65535")
+    })
 }
 
 /// `PORT`, `:PORT`, `HOST`, `HOST:PORT`, `[IPV6]:PORT` or `unix:PATH`; empty
@@ -111,7 +116,9 @@ pub fn parse_bind_address(bind: &str) -> Result<BindAddress, String> {
     }
     if let Some(rest) = bind.strip_prefix('[') {
         let Some((host, port)) = rest.split_once("]:") else {
-            return Err(format!("Invalid bind address \"{bind}\": expected [IPV6]:PORT"));
+            return Err(format!(
+                "Invalid bind address \"{bind}\": expected [IPV6]:PORT"
+            ));
         };
         return Ok(host_port(host, parse_port(port, bind)?));
     }
@@ -163,7 +170,11 @@ mod tests {
 
     #[test]
     fn unix_sockets() {
-        for path in ["/run/s3browser.sock", "./s3browser.sock", "/tmp/dir with spaces/s3b.sock"] {
+        for path in [
+            "/run/s3browser.sock",
+            "./s3browser.sock",
+            "/tmp/dir with spaces/s3b.sock",
+        ] {
             let parsed = parse_bind_address(&format!("unix:{path}")).unwrap();
             assert_eq!(parsed.uds, Some(PathBuf::from(path)));
             assert_eq!((parsed.host, parsed.port), (None, 8170));
@@ -183,16 +194,43 @@ mod tests {
     #[test]
     fn subcommand_flags() {
         let cli = Cli::try_parse_from(["s3browser", "server", "-b", ":9000"]).unwrap();
-        let Commands::Server(args) = cli.command else { panic!("expected server") };
+        let Commands::Server(args) = cli.command else {
+            panic!("expected server")
+        };
         assert_eq!(args.bind, Some(tcp(None, 9000)));
 
-        let cli = Cli::try_parse_from(["s3browser", "index", "-c", "2", "--bucket", "b", "--batch-size", "500"]).unwrap();
-        let Commands::Index(args) = cli.command else { panic!("expected index") };
-        assert_eq!((args.connection, args.bucket.as_deref(), args.batch_size, args.reset), (Some(2), Some("b"), 500, false));
+        let cli = Cli::try_parse_from([
+            "s3browser",
+            "index",
+            "-c",
+            "2",
+            "--bucket",
+            "b",
+            "--batch-size",
+            "500",
+        ])
+        .unwrap();
+        let Commands::Index(args) = cli.command else {
+            panic!("expected index")
+        };
+        assert_eq!(
+            (
+                args.connection,
+                args.bucket.as_deref(),
+                args.batch_size,
+                args.reset
+            ),
+            (Some(2), Some("b"), 500, false)
+        );
 
         assert!(Cli::try_parse_from(["s3browser", "index", "--reset"]).is_ok());
-        assert!(Cli::try_parse_from(["s3browser", "index"]).is_err(), "--connection is required without --reset");
+        assert!(
+            Cli::try_parse_from(["s3browser", "index"]).is_err(),
+            "--connection is required without --reset"
+        );
         assert!(Cli::try_parse_from(["s3browser", "index", "-c", "0"]).is_err());
-        assert!(Cli::try_parse_from(["s3browser", "index", "-c", "1", "--batch-size", "0"]).is_err());
+        assert!(
+            Cli::try_parse_from(["s3browser", "index", "-c", "1", "--batch-size", "0"]).is_err()
+        );
     }
 }

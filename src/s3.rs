@@ -51,11 +51,21 @@ pub fn normalize_endpoint(endpoint: Option<&str>) -> Option<String> {
 /// The lowercased hostname of a connection's explicit endpoint.
 pub fn effective_endpoint_host(endpoint: Option<&str>) -> Option<String> {
     let normalized = normalize_endpoint(endpoint.map(str::trim))?;
-    let after_scheme = normalized.split_once("://").map_or(normalized.as_str(), |(_, rest)| rest);
-    let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or_default();
-    let host_port = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    let after_scheme = normalized
+        .split_once("://")
+        .map_or(normalized.as_str(), |(_, rest)| rest);
+    let authority = after_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default();
+    let host_port = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
     let host = if let Some(bracketed) = host_port.strip_prefix('[') {
-        bracketed.split_once(']').map(|(host, _)| host).unwrap_or(bracketed)
+        bracketed
+            .split_once(']')
+            .map(|(host, _)| host)
+            .unwrap_or(bracketed)
     } else {
         host_port.split(':').next().unwrap_or_default()
     };
@@ -113,7 +123,9 @@ impl ErrorInfo {
     }
 
     pub fn code_is(&self, codes: &[&str]) -> bool {
-        self.code.as_deref().is_some_and(|code| codes.iter().any(|c| c.eq_ignore_ascii_case(code)))
+        self.code
+            .as_deref()
+            .is_some_and(|code| codes.iter().any(|c| c.eq_ignore_ascii_case(code)))
     }
 
     pub fn is_access_denied(&self) -> bool {
@@ -174,10 +186,9 @@ pub struct S3Context {
 
 impl S3Context {
     pub fn require_bucket(&self) -> Result<&str, AppError> {
-        self.credentials
-            .bucket
-            .as_deref()
-            .ok_or_else(|| AppError::bad_request("No bucket selected. Please select a bucket first."))
+        self.credentials.bucket.as_deref().ok_or_else(|| {
+            AppError::bad_request("No bucket selected. Please select a bucket first.")
+        })
     }
 }
 
@@ -212,7 +223,10 @@ impl RegionCache {
             .clone();
         let result = future.clone().await;
         let mut in_flight = self.in_flight.lock().unwrap();
-        if in_flight.get(key).is_some_and(|current| current.ptr_eq(&future)) {
+        if in_flight
+            .get(key)
+            .is_some_and(|current| current.ptr_eq(&future))
+        {
             in_flight.remove(key);
         }
         result
@@ -273,9 +287,20 @@ impl S3Factory {
         aws_sdk_s3::Client::from_conf(builder.build())
     }
 
-    fn sts_client(&self, access_key_id: &str, secret_access_key: &str, region: &str) -> aws_sdk_sts::Client {
+    fn sts_client(
+        &self,
+        access_key_id: &str,
+        secret_access_key: &str,
+        region: &str,
+    ) -> aws_sdk_sts::Client {
         let config = aws_sdk_sts::config::Builder::from(&self.base)
-            .credentials_provider(Credentials::new(access_key_id, secret_access_key, None, None, "s3browser"))
+            .credentials_provider(Credentials::new(
+                access_key_id,
+                secret_access_key,
+                None,
+                None,
+                "s3browser",
+            ))
             .region(Region::new(region.to_string()))
             .build();
         aws_sdk_sts::Client::from_conf(config)
@@ -316,19 +341,30 @@ impl S3Factory {
                     return Ok(region.to_string());
                 }
                 warn!("Failed to get bucket location: {}", ErrorInfo::of(&e));
-                Err("Failed to detect bucket region. Please specify the region manually.".to_string())
+                Err(
+                    "Failed to detect bucket region. Please specify the region manually."
+                        .to_string(),
+                )
             }
         }
     }
 
     /// Per-request S3 access for a saved connection, on `bucket` or else the
     /// connection's default bucket.
-    pub async fn context(&self, db: &Db, connection: S3Connection, bucket: Option<String>) -> anyhow::Result<S3Context> {
+    pub async fn context(
+        &self,
+        db: &Db,
+        connection: S3Connection,
+        bucket: Option<String>,
+    ) -> anyhow::Result<S3Context> {
         let secret = db.decrypt_secret(&connection)?;
         let endpoint = normalize_endpoint(Some(&connection.endpoint));
         let requested = bucket.filter(|b| !b.is_empty());
         let bucket = requested.clone().or_else(|| connection.bucket.clone());
-        let mut region = connection.region.clone().unwrap_or_else(|| DEFAULT_REGION.to_string());
+        let mut region = connection
+            .region
+            .clone()
+            .unwrap_or_else(|| DEFAULT_REGION.to_string());
         if let (true, Some(bucket), None) = (connection.auto_detect_region, &bucket, &endpoint) {
             let key = format!("{}:{bucket}", connection.id);
             let cached = self.regions.cache.lock().unwrap().get(&key).cloned();
@@ -336,16 +372,28 @@ impl S3Factory {
                 region = cached;
             } else {
                 let factory = self.clone();
-                let (access_key_id, secret_key, bucket_name) =
-                    (connection.access_key_id.clone(), secret.clone(), bucket.clone());
-                let detect =
-                    async move { factory.bucket_region(&access_key_id, &secret_key, &bucket_name, None).await };
+                let (access_key_id, secret_key, bucket_name) = (
+                    connection.access_key_id.clone(),
+                    secret.clone(),
+                    bucket.clone(),
+                );
+                let detect = async move {
+                    factory
+                        .bucket_region(&access_key_id, &secret_key, &bucket_name, None)
+                        .await
+                };
                 match self.regions.detect_deduped(&key, detect).await {
                     Ok(detected) => {
-                        self.regions.cache.lock().unwrap().insert(key, detected.clone());
+                        self.regions
+                            .cache
+                            .lock()
+                            .unwrap()
+                            .insert(key, detected.clone());
                         region = detected;
                     }
-                    Err(e) => warn!("Failed to auto-detect bucket region, using connection region: {e}"),
+                    Err(e) => {
+                        warn!("Failed to auto-detect bucket region, using connection region: {e}")
+                    }
                 }
             }
         }
@@ -356,7 +404,8 @@ impl S3Factory {
             bucket,
             endpoint,
         };
-        db.touch(connection.id, requested.as_deref(), now_ms()).await?;
+        db.touch(connection.id, requested.as_deref(), now_ms())
+            .await?;
         Ok(S3Context {
             client: self.client(&credentials),
             connection,
@@ -368,7 +417,13 @@ impl S3Factory {
     /// keys are real.
     pub async fn validate_credentials(&self, credentials: &S3Credentials) -> Result<(), String> {
         let bucket = credentials.bucket.as_deref().unwrap_or_default();
-        match self.client(credentials).head_bucket().bucket(bucket).send().await {
+        match self
+            .client(credentials)
+            .head_bucket()
+            .bucket(bucket)
+            .send()
+            .await
+        {
             Ok(_) => Ok(()),
             Err(e) => {
                 let info = ErrorInfo::of(&e);
@@ -407,7 +462,11 @@ impl S3Factory {
                 Ok(_) => Ok(()),
                 Err(e) => {
                     let info = ErrorInfo::of(&e);
-                    if info.is_access_denied() { Ok(()) } else { Err(info.to_string()) }
+                    if info.is_access_denied() {
+                        Ok(())
+                    } else {
+                        Err(info.to_string())
+                    }
                 }
             };
         }
@@ -433,7 +492,11 @@ impl S3Factory {
     }
 
     /// Head a bucket for the bucket picker. Access denied still lets the user in.
-    pub async fn validate_bucket(&self, client: &aws_sdk_s3::Client, bucket: &str) -> Result<(), String> {
+    pub async fn validate_bucket(
+        &self,
+        client: &aws_sdk_s3::Client,
+        bucket: &str,
+    ) -> Result<(), String> {
         match client.head_bucket().bucket(bucket).send().await {
             Ok(_) => Ok(()),
             Err(e) => {
@@ -459,7 +522,11 @@ pub struct BucketItem {
 }
 
 pub async fn list_user_buckets(client: &aws_sdk_s3::Client) -> Result<Vec<BucketItem>, ErrorInfo> {
-    let output = client.list_buckets().send().await.map_err(|e| ErrorInfo::of(&e))?;
+    let output = client
+        .list_buckets()
+        .send()
+        .await
+        .map_err(|e| ErrorInfo::of(&e))?;
     Ok(output
         .buckets()
         .iter()
@@ -521,8 +588,12 @@ pub mod tests {
 
     #[tokio::test]
     async fn custom_endpoint_presigned_url_uses_sigv4_and_path_style() {
-        let url = presigned_get_url(Some("https://objstore.local.168234.xyz"), "shows/test.m4a").await;
-        assert!(url.starts_with("https://objstore.local.168234.xyz/radio-show/shows/test.m4a?"), "{url}");
+        let url =
+            presigned_get_url(Some("https://objstore.local.168234.xyz"), "shows/test.m4a").await;
+        assert!(
+            url.starts_with("https://objstore.local.168234.xyz/radio-show/shows/test.m4a?"),
+            "{url}"
+        );
         assert_sigv4_query(&url);
 
         let url = presigned_get_url(
@@ -549,22 +620,41 @@ pub mod tests {
 
     #[test]
     fn endpoints_vendors_and_hosts() {
-        assert_eq!(normalize_endpoint(Some("minio:9000")).as_deref(), Some("https://minio:9000"));
-        assert_eq!(normalize_endpoint(Some("http://x")).as_deref(), Some("http://x"));
+        assert_eq!(
+            normalize_endpoint(Some("minio:9000")).as_deref(),
+            Some("https://minio:9000")
+        );
+        assert_eq!(
+            normalize_endpoint(Some("http://x")).as_deref(),
+            Some("http://x")
+        );
         assert_eq!(normalize_endpoint(Some("")), None);
         assert_eq!(detect_vendor(None), "aws");
-        assert_eq!(detect_vendor(Some("https://s3.us-west-2.amazonaws.com")), "aws");
-        assert_eq!(detect_vendor(Some("https://s3.us-west-004.BackblazeB2.com")), "b2");
+        assert_eq!(
+            detect_vendor(Some("https://s3.us-west-2.amazonaws.com")),
+            "aws"
+        );
+        assert_eq!(
+            detect_vendor(Some("https://s3.us-west-004.BackblazeB2.com")),
+            "b2"
+        );
         assert_eq!(detect_vendor(Some("http://127.0.0.1:9000")), "other");
         for (endpoint, host) in [
-            (" https://MinIO.Example.com:9000/path ", Some("minio.example.com")),
+            (
+                " https://MinIO.Example.com:9000/path ",
+                Some("minio.example.com"),
+            ),
             ("objstore.local", Some("objstore.local")),
             ("http://user:pw@host.lan:80", Some("host.lan")),
             ("http://[::1]:9000", Some("::1")),
             ("", None),
             ("https://", None),
         ] {
-            assert_eq!(effective_endpoint_host(Some(endpoint)).as_deref(), host, "{endpoint}");
+            assert_eq!(
+                effective_endpoint_host(Some(endpoint)).as_deref(),
+                host,
+                "{endpoint}"
+            );
         }
     }
 
@@ -591,7 +681,10 @@ pub mod tests {
                 Ok("eu-west-1".to_string())
             }
         };
-        let results = futures::future::join_all((0..5).map(|_| cache.detect_deduped("conn:bucket", detect()))).await;
+        let results = futures::future::join_all(
+            (0..5).map(|_| cache.detect_deduped("conn:bucket", detect())),
+        )
+        .await;
         assert_eq!(results, vec![Ok("eu-west-1".to_string()); 5]);
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert!(cache.in_flight.lock().unwrap().is_empty());
@@ -604,7 +697,8 @@ pub mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
             Err("region detection failed".to_string())
         };
-        let results = futures::future::join_all((0..3).map(|_| cache.detect_deduped("c:b", detect()))).await;
+        let results =
+            futures::future::join_all((0..3).map(|_| cache.detect_deduped("c:b", detect()))).await;
         assert_eq!(results, vec![Err("region detection failed".to_string()); 3]);
         assert!(cache.in_flight.lock().unwrap().is_empty());
     }

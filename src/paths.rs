@@ -48,14 +48,18 @@ impl AppPaths {
 
     /// Create the directory owner-only (0700) if it is missing.
     pub fn ensure_dir(&self) -> anyhow::Result<()> {
-        create_private_dir(&self.dir).with_context(|| format!("failed to create {}", self.dir.display()))
+        create_private_dir(&self.dir)
+            .with_context(|| format!("failed to create {}", self.dir.display()))
     }
 }
 
 #[cfg(unix)]
 fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
-    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
 }
 
 #[cfg(not(unix))]

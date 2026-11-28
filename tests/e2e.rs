@@ -27,7 +27,8 @@ const ENCRYPTION_KEY: &str = "e2e-encryption-key-0123456789abcdef";
 const SEARCH_HOST: &str = "127.0.0.1";
 
 fn env(name: &str) -> String {
-    std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set; run the e2e suite via scripts/e2e.sh"))
+    std::env::var(name)
+        .unwrap_or_else(|_| panic!("{name} is not set; run the e2e suite via scripts/e2e.sh"))
 }
 
 struct Services {
@@ -108,10 +109,19 @@ impl Fixture {
     /// failed test keeps its bucket for inspection.
     async fn cleanup(self) {
         // Test buckets hold far fewer than one page of versions.
-        let page = self.s3.list_object_versions().bucket(&self.bucket).send().await.expect("list versions");
+        let page = self
+            .s3
+            .list_object_versions()
+            .bucket(&self.bucket)
+            .send()
+            .await
+            .expect("list versions");
         assert_ne!(page.is_truncated(), Some(true));
         let versions = page.versions().iter().map(|v| (v.key(), v.version_id()));
-        let markers = page.delete_markers().iter().map(|m| (m.key(), m.version_id()));
+        let markers = page
+            .delete_markers()
+            .iter()
+            .map(|m| (m.key(), m.version_id()));
         for (key, version_id) in versions.chain(markers) {
             self.s3
                 .delete_object()
@@ -122,7 +132,12 @@ impl Fixture {
                 .await
                 .expect("delete version");
         }
-        self.s3.delete_bucket().bucket(&self.bucket).send().await.expect("delete bucket");
+        self.s3
+            .delete_bucket()
+            .bucket(&self.bucket)
+            .send()
+            .await
+            .expect("delete bucket");
     }
 
     async fn put(&self, key: &str, body: impl Into<Vec<u8>>) {
@@ -169,7 +184,11 @@ impl Fixture {
             .bucket(&self.bucket)
             .key(key)
             .version_id(version_id)
-            .legal_hold(ObjectLockLegalHold::builder().status(ObjectLockLegalHoldStatus::Off).build())
+            .legal_hold(
+                ObjectLockLegalHold::builder()
+                    .status(ObjectLockLegalHoldStatus::Off)
+                    .build(),
+            )
             .send()
             .await
             .unwrap_or_else(|e| panic!("release {key}: {e:?}"));
@@ -188,11 +207,20 @@ impl Fixture {
     }
 
     async fn keys(&self) -> Vec<String> {
-        let mut pages = self.s3.list_objects_v2().bucket(&self.bucket).into_paginator().send();
+        let mut pages = self
+            .s3
+            .list_objects_v2()
+            .bucket(&self.bucket)
+            .into_paginator()
+            .send();
         let mut keys = Vec::new();
         while let Some(page) = pages.next().await {
             let page = page.expect("list objects");
-            keys.extend(page.contents().iter().filter_map(|o| o.key().map(str::to_string)));
+            keys.extend(
+                page.contents()
+                    .iter()
+                    .filter_map(|o| o.key().map(str::to_string)),
+            );
         }
         keys.sort();
         keys
@@ -217,15 +245,23 @@ impl Fixture {
 
     /// `s3browser index` for a connection and bucket.
     fn index(&self, connection_id: i64) -> Output {
-        self.command(&["index", "--connection", &connection_id.to_string(), "--bucket", &self.bucket])
-            .output()
-            .expect("run s3browser index")
+        self.command(&[
+            "index",
+            "--connection",
+            &connection_id.to_string(),
+            "--bucket",
+            &self.bucket,
+        ])
+        .output()
+        .expect("run s3browser index")
     }
 
     /// A logged-in server with a saved connection to this fixture's bucket.
     async fn server(&self) -> Server {
         let mut server = Server::start(self.command(&[])).await;
-        server.connection = server.save_connection(&self.services, &self.services.s3_endpoint, &self.bucket).await;
+        server.connection = server
+            .save_connection(&self.services, &self.services.s3_endpoint, &self.bucket)
+            .await;
         server
     }
 }
@@ -248,7 +284,11 @@ struct Server {
 }
 
 fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
 }
 
 impl Server {
@@ -277,13 +317,21 @@ impl Server {
             if let Some(status) = server.child.try_wait().unwrap() {
                 panic!("server exited early: {status}");
             }
-            if server.http.get(server.url("/api/health")).send().await.is_ok() {
+            if server
+                .http
+                .get(server.url("/api/health"))
+                .send()
+                .await
+                .is_ok()
+            {
                 break;
             }
             assert!(Instant::now() < deadline, "server did not start listening");
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        let (status, body) = server.post_json("/api/auth/login", json!({ "password": PASSWORD })).await;
+        let (status, body) = server
+            .post_json("/api/auth/login", json!({ "password": PASSWORD }))
+            .await;
         assert_eq!((status, body), (StatusCode::OK, json!({ "success": true })));
         server
     }
@@ -328,11 +376,20 @@ impl Server {
         let path = self.bucket_path("objects", bucket, &format!("?prefix={}", urlencode(prefix)));
         let (status, body) = self.get_json(&path).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        body["objects"].as_array().unwrap().iter().map(|o| o["key"].as_str().unwrap().to_string()).collect()
+        body["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| o["key"].as_str().unwrap().to_string())
+            .collect()
     }
 
     async fn download(&self, bucket: &str, key: &str, range: Option<&str>) -> reqwest::Response {
-        let path = self.bucket_path("download", bucket, &format!("/object?key={}", urlencode(key)));
+        let path = self.bucket_path(
+            "download",
+            bucket,
+            &format!("/object?key={}", urlencode(key)),
+        );
         let mut request = self.http.get(self.url(&path));
         if let Some(range) = range {
             request = request.header(header::RANGE, range);
@@ -359,7 +416,8 @@ async fn send_json(request: reqwest::RequestBuilder) -> (StatusCode, Value) {
 async fn send_json_response(response: reqwest::Response) -> (StatusCode, Value) {
     let status = response.status();
     let body = response.text().await.unwrap();
-    let value = serde_json::from_str(&body).unwrap_or_else(|_| panic!("non-JSON body ({status}): {body}"));
+    let value =
+        serde_json::from_str(&body).unwrap_or_else(|_| panic!("non-JSON body ({status}): {body}"));
     (status, value)
 }
 
@@ -382,9 +440,18 @@ async fn auth_and_connections() {
     assert_eq!(connections[0]["recentBuckets"], json!([]));
     assert!(connections[0].get("secretAccessKey").is_none());
 
-    let (status, body) = server.get_json(&format!("/api/auth/buckets/{}", server.connection)).await;
+    let (status, body) = server
+        .get_json(&format!("/api/auth/buckets/{}", server.connection))
+        .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(body["buckets"].as_array().unwrap().iter().any(|b| b["name"] == fx.bucket.as_str()), "{body}");
+    assert!(
+        body["buckets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b["name"] == fx.bucket.as_str()),
+        "{body}"
+    );
 
     let (status, body) = server
         .post_json(
@@ -392,7 +459,13 @@ async fn auth_and_connections() {
             json!({ "bucket": fx.bucket }),
         )
         .await;
-    assert_eq!((status, body), (StatusCode::OK, json!({ "success": true, "bucket": fx.bucket })));
+    assert_eq!(
+        (status, body),
+        (
+            StatusCode::OK,
+            json!({ "success": true, "bucket": fx.bucket })
+        )
+    );
 
     let (status, _) = server
         .post_json(
@@ -422,18 +495,39 @@ async fn auth_and_connections() {
     assert_eq!((status, body), (StatusCode::OK, json!({ "success": true })));
 
     let (status, body) = server
-        .post_json(&format!("/api/auth/connections/{}/export", server.connection), json!({ "format": "aws" }))
+        .post_json(
+            &format!("/api/auth/connections/{}/export", server.connection),
+            json!({ "format": "aws" }),
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let content = body["content"].as_str().unwrap();
-    assert!(content.contains(&format!("aws_secret_access_key = {}", fx.services.s3_secret_access_key)), "{content}");
-    assert!(content.contains(&format!("endpoint_url = {}", fx.services.s3_endpoint)), "{content}");
+    assert!(
+        content.contains(&format!(
+            "aws_secret_access_key = {}",
+            fx.services.s3_secret_access_key
+        )),
+        "{content}"
+    );
+    assert!(
+        content.contains(&format!("endpoint_url = {}", fx.services.s3_endpoint)),
+        "{content}"
+    );
 
     let (status, body) = server
-        .post_json(&format!("/api/auth/connections/{}/export", server.connection), json!({ "format": "rclone" }))
+        .post_json(
+            &format!("/api/auth/connections/{}/export", server.connection),
+            json!({ "format": "rclone" }),
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(body["content"].as_str().unwrap().contains("provider = Other"), "{body}");
+    assert!(
+        body["content"]
+            .as_str()
+            .unwrap()
+            .contains("provider = Other"),
+        "{body}"
+    );
 
     // A saved secret survives a restart: it is decrypted with the same key.
     let connection = server.connection;
@@ -445,7 +539,11 @@ async fn auth_and_connections() {
     // Opening a bucket records it as recently used on the connection.
     let (status, body) = server.get_json("/api/auth/connections").await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["connections"][0]["recentBuckets"][0]["name"], fx.bucket.as_str(), "{body}");
+    assert_eq!(
+        body["connections"][0]["recentBuckets"][0]["name"],
+        fx.bucket.as_str(),
+        "{body}"
+    );
 
     let response = server
         .http
@@ -454,13 +552,27 @@ async fn auth_and_connections() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    let (status, body) = server.get_json(&server.bucket_path("objects", &fx.bucket, "")).await;
-    assert_eq!((status, body), (StatusCode::NOT_FOUND, json!({ "error": "Connection not found" })));
+    let (status, body) = server
+        .get_json(&server.bucket_path("objects", &fx.bucket, ""))
+        .await;
+    assert_eq!(
+        (status, body),
+        (
+            StatusCode::NOT_FOUND,
+            json!({ "error": "Connection not found" })
+        )
+    );
 
     let (status, _) = server.post_json("/api/auth/logout", json!({})).await;
     assert_eq!(status, StatusCode::OK);
     let (status, body) = server.get_json("/api/auth/connections").await;
-    assert_eq!((status, body), (StatusCode::UNAUTHORIZED, json!({ "error": "Not authenticated", "code": "NotAuthenticated" })));
+    assert_eq!(
+        (status, body),
+        (
+            StatusCode::UNAUTHORIZED,
+            json!({ "error": "Not authenticated", "code": "NotAuthenticated" })
+        )
+    );
     drop(server);
     fx.cleanup().await;
 }
@@ -474,7 +586,11 @@ async fn upload_list_download_delete() {
 
     let response = server
         .http
-        .post(server.url(&server.bucket_path("upload", bucket, "/single?key=docs%2Fhello%20world.txt")))
+        .post(server.url(&server.bucket_path(
+            "upload",
+            bucket,
+            "/single?key=docs%2Fhello%20world.txt",
+        )))
         .header(header::CONTENT_TYPE, "text/plain")
         .body("hello, world")
         .send()
@@ -497,17 +613,33 @@ async fn upload_list_download_delete() {
     let part_size = body["partSize"].as_u64().unwrap() as usize;
     let mut parts = Vec::new();
     for (index, chunk) in big.chunks(part_size).enumerate() {
-        let path = format!("/part?uploadId={}&key=big.bin&partNumber={}", urlencode(&upload_id), index + 1);
+        let path = format!(
+            "/part?uploadId={}&key=big.bin&partNumber={}",
+            urlencode(&upload_id),
+            index + 1
+        );
         let (status, body) = send_json(
-            server.http.post(server.url(&server.bucket_path("upload", bucket, &path))).body(chunk.to_vec()),
+            server
+                .http
+                .post(server.url(&server.bucket_path("upload", bucket, &path)))
+                .body(chunk.to_vec()),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         parts.push(json!({ "partNumber": index + 1, "etag": body["etag"] }));
     }
     // A part for another key is refused.
-    let path = format!("/part?uploadId={}&key=other.bin&partNumber=1", urlencode(&upload_id));
-    let (status, _) = send_json(server.http.post(server.url(&server.bucket_path("upload", bucket, &path))).body("x")).await;
+    let path = format!(
+        "/part?uploadId={}&key=other.bin&partNumber=1",
+        urlencode(&upload_id)
+    );
+    let (status, _) = send_json(
+        server
+            .http
+            .post(server.url(&server.bucket_path("upload", bucket, &path)))
+            .body("x"),
+    )
+    .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, body) = server
         .post_json(
@@ -515,23 +647,40 @@ async fn upload_list_download_delete() {
             json!({ "uploadId": upload_id, "key": "big.bin", "parts": parts }),
         )
         .await;
-    assert_eq!((status, body), (StatusCode::OK, json!({ "success": true, "key": "big.bin" })));
+    assert_eq!(
+        (status, body),
+        (StatusCode::OK, json!({ "success": true, "key": "big.bin" }))
+    );
     assert_eq!(fx.get("big.bin").await, big);
 
     let (status, body) = server
-        .post_json(&server.bucket_path("objects", bucket, "/folder"), json!({ "path": "empty" }))
+        .post_json(
+            &server.bucket_path("objects", bucket, "/folder"),
+            json!({ "path": "empty" }),
+        )
         .await;
-    assert_eq!((status, body), (StatusCode::OK, json!({ "success": true, "key": "empty/" })));
+    assert_eq!(
+        (status, body),
+        (StatusCode::OK, json!({ "success": true, "key": "empty/" }))
+    );
 
-    assert_eq!(server.list(bucket, "").await, ["docs/", "empty/", "big.bin"]);
+    assert_eq!(
+        server.list(bucket, "").await,
+        ["docs/", "empty/", "big.bin"]
+    );
     assert_eq!(server.list(bucket, "docs/").await, ["docs/hello world.txt"]);
 
     let response = server.download(bucket, "big.bin", None).await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.headers()[header::CONTENT_LENGTH], big.len().to_string().as_str());
+    assert_eq!(
+        response.headers()[header::CONTENT_LENGTH],
+        big.len().to_string().as_str()
+    );
     assert_eq!(response.bytes().await.unwrap().as_ref(), big.as_slice());
 
-    let response = server.download(bucket, "big.bin", Some("bytes=100-199")).await;
+    let response = server
+        .download(bucket, "big.bin", Some("bytes=100-199"))
+        .await;
     assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
     assert_eq!(
         response.headers()[header::CONTENT_RANGE],
@@ -542,7 +691,11 @@ async fn upload_list_download_delete() {
     let response = server.download(bucket, "missing.bin", None).await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
-    let path = server.bucket_path("download", bucket, "/url?key=docs%2Fhello%20world.txt&ttl=3600");
+    let path = server.bucket_path(
+        "download",
+        bucket,
+        "/url?key=docs%2Fhello%20world.txt&ttl=3600",
+    );
     let (status, body) = server.get_json(&path).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let presigned = body["url"].as_str().unwrap();
@@ -553,7 +706,10 @@ async fn upload_list_download_delete() {
     let path = server.bucket_path("objects", bucket, "/metadata?key=docs%2Fhello%20world.txt");
     let (status, body) = server.get_json(&path).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!((body["size"].as_i64(), body["contentType"].as_str()), (Some(12), Some("text/plain")));
+    assert_eq!(
+        (body["size"].as_i64(), body["contentType"].as_str()),
+        (Some(12), Some("text/plain"))
+    );
 
     let response = server
         .http
@@ -566,9 +722,18 @@ async fn upload_list_download_delete() {
     fx.put("pad ", b"x".to_vec()).await;
     fx.put("pad", b"y".to_vec()).await;
     let (status, body) = server
-        .post_json(&server.bucket_path("objects", bucket, "/batch-delete"), json!({ "keys": [{ "key": "pad " }] }))
+        .post_json(
+            &server.bucket_path("objects", bucket, "/batch-delete"),
+            json!({ "keys": [{ "key": "pad " }] }),
+        )
         .await;
-    assert_eq!((status, body), (StatusCode::OK, json!({ "deleted": [{ "key": "pad " }], "errors": [] })));
+    assert_eq!(
+        (status, body),
+        (
+            StatusCode::OK,
+            json!({ "deleted": [{ "key": "pad " }], "errors": [] })
+        )
+    );
     assert_eq!(fx.get("pad").await, b"y");
 
     let (status, body) = server
@@ -579,7 +744,10 @@ async fn upload_list_download_delete() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     // Folder markers are skipped unless a version is named.
-    assert_eq!(body["deleted"], json!([{ "key": "docs/hello world.txt" }, { "key": "pad" }]));
+    assert_eq!(
+        body["deleted"],
+        json!([{ "key": "docs/hello world.txt" }, { "key": "pad" }])
+    );
     let response = server
         .http
         .delete(server.url(&server.bucket_path("objects", bucket, "?key=empty%2F")))
@@ -651,7 +819,14 @@ async fn copy_and_move() {
 
     assert_eq!(
         fx.keys().await,
-        ["a.txt", "b.txt", "copies/a.txt", "copies/b.txt", "moved/c.txt", "moved/d.txt"]
+        [
+            "a.txt",
+            "b.txt",
+            "copies/a.txt",
+            "copies/b.txt",
+            "moved/c.txt",
+            "moved/d.txt"
+        ]
     );
     assert_eq!(fx.get("moved/d.txt").await, b"d.txt");
     drop(server);
@@ -665,7 +840,11 @@ async fn versions_and_bucket_info() {
     fx.s3
         .put_bucket_versioning()
         .bucket(&fx.bucket)
-        .versioning_configuration(VersioningConfiguration::builder().status(BucketVersioningStatus::Enabled).build())
+        .versioning_configuration(
+            VersioningConfiguration::builder()
+                .status(BucketVersioningStatus::Enabled)
+                .build(),
+        )
         .send()
         .await
         .expect("enable versioning");
@@ -674,15 +853,22 @@ async fn versions_and_bucket_info() {
     let server = fx.server().await;
     let bucket = fx.bucket.as_str();
 
-    let (status, body) = server.get_json(&server.bucket_path("bucket", bucket, "/info")).await;
+    let (status, body) = server
+        .get_json(&server.bucket_path("bucket", bucket, "/info"))
+        .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["versioning"]["status"], "Enabled", "{body}");
 
-    let (status, body) = server.get_json(&server.bucket_path("objects", bucket, "?versions=1")).await;
+    let (status, body) = server
+        .get_json(&server.bucket_path("objects", bucket, "?versions=1"))
+        .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let versions = body["objects"].as_array().unwrap();
     assert_eq!(versions.len(), 2, "{body}");
-    let old = versions.iter().find(|v| v["isLatest"] == false).expect("non-current version");
+    let old = versions
+        .iter()
+        .find(|v| v["isLatest"] == false)
+        .expect("non-current version");
     let old_id = old["versionId"].as_str().unwrap();
 
     let path = server.bucket_path(
@@ -722,10 +908,17 @@ async fn batch_zip_download() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let ticket = body["ticket"].as_str().unwrap().to_string();
-    let path = format!("/api/download/{}/{bucket}/batch-zip?ticket={}", server.connection, urlencode(&ticket));
+    let path = format!(
+        "/api/download/{}/{bucket}/batch-zip?ticket={}",
+        server.connection,
+        urlencode(&ticket)
+    );
     let response = server.http.get(server.url(&path)).send().await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    let disposition = response.headers()[header::CONTENT_DISPOSITION].to_str().unwrap().to_string();
+    let disposition = response.headers()[header::CONTENT_DISPOSITION]
+        .to_str()
+        .unwrap()
+        .to_string();
     assert_eq!(
         disposition,
         "attachment; filename=\"__ 2024.zip\"; filename*=UTF-8''%E7%85%A7%E7%89%87%202024.zip"
@@ -735,7 +928,11 @@ async fn batch_zip_download() {
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).expect("valid zip");
     let read = |archive: &mut zip::ZipArchive<Cursor<Vec<u8>>>, name: &str| {
         let mut out = Vec::new();
-        archive.by_name(name).unwrap_or_else(|e| panic!("{name}: {e}")).read_to_end(&mut out).unwrap();
+        archive
+            .by_name(name)
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+            .read_to_end(&mut out)
+            .unwrap();
         out
     };
     assert_eq!(read(&mut archive, "2024/a.bin"), big);
@@ -754,48 +951,107 @@ async fn batch_zip_download() {
 #[ignore = "needs Silo; run scripts/e2e.sh"]
 async fn index_and_search() {
     let fx = Fixture::new().await;
-    fx.put("docs/readme.md", b"The quick brown fox jumps over the lazy dog".to_vec()).await;
-    fx.put("docs/notes.txt", b"nothing to see here".to_vec()).await;
+    fx.put(
+        "docs/readme.md",
+        b"The quick brown fox jumps over the lazy dog".to_vec(),
+    )
+    .await;
+    fx.put("docs/notes.txt", b"nothing to see here".to_vec())
+        .await;
     fx.put("img/fox.png", pattern(64)).await;
     let server = fx.server().await;
     let bucket = fx.bucket.as_str();
 
-    let (status, body) = server.get_json(&server.bucket_path("objects", bucket, "/index-status")).await;
-    assert_eq!((status, body), (StatusCode::OK, json!({ "lastIndexedAt": null, "objectCount": null })));
+    let (status, body) = server
+        .get_json(&server.bucket_path("objects", bucket, "/index-status"))
+        .await;
+    assert_eq!(
+        (status, body),
+        (
+            StatusCode::OK,
+            json!({ "lastIndexedAt": null, "objectCount": null })
+        )
+    );
 
     let output = fx.index(server.connection);
-    assert!(output.status.success(), "index failed:\n{}{}", stdout(&output), stderr(&output));
-    assert!(stdout(&output).contains("Done. Indexed 3 keys (added=3"), "{}", stdout(&output));
+    assert!(
+        output.status.success(),
+        "index failed:\n{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
+    assert!(
+        stdout(&output).contains("Done. Indexed 3 keys (added=3"),
+        "{}",
+        stdout(&output)
+    );
 
-    let (status, body) = server.get_json(&server.bucket_path("objects", bucket, "/index-status")).await;
+    let (status, body) = server
+        .get_json(&server.bucket_path("objects", bucket, "/index-status"))
+        .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["objectCount"], 3, "{body}");
 
-    let (status, body) = server.get_json(&server.bucket_path("objects", bucket, "/search?q=fox")).await;
+    let (status, body) = server
+        .get_json(&server.bucket_path("objects", bucket, "/search?q=fox"))
+        .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let mut keys: Vec<&str> = body["objects"].as_array().unwrap().iter().map(|o| o["key"].as_str().unwrap()).collect();
+    let mut keys: Vec<&str> = body["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["key"].as_str().unwrap())
+        .collect();
     keys.sort();
     // One key match and one content match.
     assert_eq!(keys, ["docs/readme.md", "img/fox.png"], "{body}");
-    let readme = body["objects"].as_array().unwrap().iter().find(|o| o["key"] == "docs/readme.md").unwrap();
-    assert!(readme["contentSnippet"].as_str().unwrap().contains("fox"), "{readme}");
+    let readme = body["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["key"] == "docs/readme.md")
+        .unwrap();
+    assert!(
+        readme["contentSnippet"].as_str().unwrap().contains("fox"),
+        "{readme}"
+    );
 
     // A rerun sweeps deleted objects and fetches only changed ones.
-    fx.s3.delete_object().bucket(bucket).key("img/fox.png").send().await.unwrap();
+    fx.s3
+        .delete_object()
+        .bucket(bucket)
+        .key("img/fox.png")
+        .send()
+        .await
+        .unwrap();
     let output = fx.index(server.connection);
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(stdout(&output).contains("removed=1"), "{}", stdout(&output));
-    assert!(stdout(&output).contains("skipped(unchanged)=2"), "{}", stdout(&output));
-    let (_, body) = server.get_json(&server.bucket_path("objects", bucket, "/search?q=fox")).await;
+    assert!(
+        stdout(&output).contains("skipped(unchanged)=2"),
+        "{}",
+        stdout(&output)
+    );
+    let (_, body) = server
+        .get_json(&server.bucket_path("objects", bucket, "/search?q=fox"))
+        .await;
     assert_eq!(body["total"], 1, "{body}");
 
     // A connection whose endpoint host is not allowlisted is refused by both.
     let other_endpoint = fx.services.s3_endpoint.replace("127.0.0.1", "localhost");
-    let other = server.save_connection(&fx.services, &other_endpoint, bucket).await;
+    let other = server
+        .save_connection(&fx.services, &other_endpoint, bucket)
+        .await;
     let output = fx.index(other);
     assert!(!output.status.success());
-    assert!(stderr(&output).contains("is not in S3BROWSER_SEARCH_WHITELIST_HOSTS"), "{}", stderr(&output));
-    let (status, _) = server.get_json(&format!("/api/objects/{other}/{bucket}/search?q=fox")).await;
+    assert!(
+        stderr(&output).contains("is not in S3BROWSER_SEARCH_WHITELIST_HOSTS"),
+        "{}",
+        stderr(&output)
+    );
+    let (status, _) = server
+        .get_json(&format!("/api/objects/{other}/{bucket}/search?q=fox"))
+        .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     drop(server);
     fx.cleanup().await;
@@ -812,7 +1068,8 @@ const OCTET_STREAM: &str = "application/octet-stream";
 fn rendering(response: &reqwest::Response) -> (String, String, Option<String>) {
     let headers = response.headers();
     assert_eq!(headers["x-content-type-options"], "nosniff");
-    let text = |name: header::HeaderName| headers.get(name).map(|v| v.to_str().unwrap().to_string());
+    let text =
+        |name: header::HeaderName| headers.get(name).map(|v| v.to_str().unwrap().to_string());
     (
         text(header::CONTENT_TYPE).unwrap(),
         text(header::CONTENT_DISPOSITION).unwrap(),
@@ -853,11 +1110,16 @@ async fn inline_downloads_only_render_passive_types() {
     let server = fx.server().await;
     let bucket = fx.bucket.as_str();
     let inline = |key: &str, content_type: Option<&str>| {
-        let override_type = content_type.map(|t| format!("&contentType={}", urlencode(t))).unwrap_or_default();
+        let override_type = content_type
+            .map(|t| format!("&contentType={}", urlencode(t)))
+            .unwrap_or_default();
         let path = server.bucket_path(
             "download",
             bucket,
-            &format!("/object?key={}&disposition=inline{override_type}", urlencode(key)),
+            &format!(
+                "/object?key={}&disposition=inline{override_type}",
+                urlencode(key)
+            ),
         );
         server.http.get(server.url(&path))
     };
@@ -867,45 +1129,100 @@ async fn inline_downloads_only_render_passive_types() {
     for (key, _) in active {
         let response = inline(key, None).send().await.unwrap();
         assert_eq!(response.status(), StatusCode::OK, "{key}");
-        assert_eq!(rendering(&response), (OCTET_STREAM.into(), attachment(key), None), "{key}");
+        assert_eq!(
+            rendering(&response),
+            (OCTET_STREAM.into(), attachment(key), None),
+            "{key}"
+        );
         assert_eq!(response.bytes().await.unwrap().as_ref(), ACTIVE, "{key}");
     }
     // A ranged read, as media seeking sends, is held to the same rule.
-    let response = inline("page.html", None).header(header::RANGE, "bytes=0-5").send().await.unwrap();
+    let response = inline("page.html", None)
+        .header(header::RANGE, "bytes=0-5")
+        .send()
+        .await
+        .unwrap();
     assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
-    assert_eq!(rendering(&response), (OCTET_STREAM.into(), attachment("page.html"), None));
+    assert_eq!(
+        rendering(&response),
+        (OCTET_STREAM.into(), attachment("page.html"), None)
+    );
     assert_eq!(response.bytes().await.unwrap().as_ref(), &ACTIVE[..6]);
 
     for (key, content_type) in passive {
         let response = inline(key, None).send().await.unwrap();
-        assert_eq!(rendering(&response), (content_type.into(), "inline".into(), None), "{key}");
+        assert_eq!(
+            rendering(&response),
+            (content_type.into(), "inline".into(), None),
+            "{key}"
+        );
     }
     let response = inline("pic.svg", None).send().await.unwrap();
-    assert_eq!(rendering(&response), ("image/svg+xml".into(), "inline".into(), Some(SVG_CSP.into())));
+    assert_eq!(
+        rendering(&response),
+        (
+            "image/svg+xml".into(),
+            "inline".into(),
+            Some(SVG_CSP.into())
+        )
+    );
 
     // The `contentType` override passes the same allowlist: it cannot make a
     // passive object active, and the CSP follows the type actually served.
-    for override_type in ["text/html", "TEXT/HTML", "application/xhtml+xml", "text/html; charset=utf-8"] {
-        let response = inline("note.txt", Some(override_type)).send().await.unwrap();
+    for override_type in [
+        "text/html",
+        "TEXT/HTML",
+        "application/xhtml+xml",
+        "text/html; charset=utf-8",
+    ] {
+        let response = inline("note.txt", Some(override_type))
+            .send()
+            .await
+            .unwrap();
         assert_eq!(
             rendering(&response),
             (OCTET_STREAM.into(), attachment("note.txt"), None),
             "{override_type}"
         );
     }
-    let response = inline("page.html", Some("text/plain")).send().await.unwrap();
-    assert_eq!(rendering(&response), ("text/plain".into(), "inline".into(), None));
-    let response = inline("page.html", Some("image/svg+xml")).send().await.unwrap();
-    assert_eq!(rendering(&response), ("image/svg+xml".into(), "inline".into(), Some(SVG_CSP.into())));
+    let response = inline("page.html", Some("text/plain"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        rendering(&response),
+        ("text/plain".into(), "inline".into(), None)
+    );
+    let response = inline("page.html", Some("image/svg+xml"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        rendering(&response),
+        (
+            "image/svg+xml".into(),
+            "inline".into(),
+            Some(SVG_CSP.into())
+        )
+    );
     // A malformed override is ignored, not forwarded: the stored HTML type
     // decides, and nothing is injected into the response headers.
-    let response = inline("page.html", Some("image/png\r\nx-injected: 1")).send().await.unwrap();
+    let response = inline("page.html", Some("image/png\r\nx-injected: 1"))
+        .send()
+        .await
+        .unwrap();
     assert!(response.headers().get("x-injected").is_none());
-    assert_eq!(rendering(&response), (OCTET_STREAM.into(), attachment("page.html"), None));
+    assert_eq!(
+        rendering(&response),
+        (OCTET_STREAM.into(), attachment("page.html"), None)
+    );
 
     // A plain download is an attachment and keeps the stored type.
     let response = server.download(bucket, "page.html", None).await;
-    assert_eq!(rendering(&response), ("text/html".into(), attachment("page.html"), None));
+    assert_eq!(
+        rendering(&response),
+        ("text/html".into(), attachment("page.html"), None)
+    );
     drop(server);
     fx.cleanup().await;
 }
@@ -921,18 +1238,37 @@ async fn api_routing_failures_are_json() {
     // Unknown API paths are JSON 404s, never the SPA's index.html.
     let not_found = (StatusCode::NOT_FOUND, json!({ "error": "Not found" }));
     let unknown = format!("{objects}/nope");
-    for path in ["/api", "/api/", "/api/nope", "/api/objects", "/api/objects/1", "/api/auth/nope/deeper", &unknown] {
+    for path in [
+        "/api",
+        "/api/",
+        "/api/nope",
+        "/api/objects",
+        "/api/objects/1",
+        "/api/auth/nope/deeper",
+        &unknown,
+    ] {
         assert_eq!(server.get_json(path).await, not_found, "GET {path}");
-        assert_eq!(server.post_json(path, json!({})).await, not_found, "POST {path}");
+        assert_eq!(
+            server.post_json(path, json!({})).await,
+            not_found,
+            "POST {path}"
+        );
     }
 
     // A known path with the wrong method is a JSON 405.
-    let not_allowed = (StatusCode::METHOD_NOT_ALLOWED, json!({ "error": "Method not allowed" }));
+    let not_allowed = (
+        StatusCode::METHOD_NOT_ALLOWED,
+        json!({ "error": "Method not allowed" }),
+    );
     for request in [
         server.http.delete(server.url("/api/health")),
         server.http.put(server.url(&objects)),
-        server.http.get(server.url(&format!("{objects}/batch-delete"))),
-        server.http.post(server.url(&server.bucket_path("download", bucket, "/object?key=a"))),
+        server
+            .http
+            .get(server.url(&format!("{objects}/batch-delete"))),
+        server
+            .http
+            .post(server.url(&server.bucket_path("download", bucket, "/object?key=a"))),
     ] {
         assert_eq!(send_json(request).await, not_allowed);
     }
@@ -940,27 +1276,60 @@ async fn api_routing_failures_are_json() {
     // Bad route parameters.
     let (status, body) = server.get_json(&format!("/api/objects/abc/{bucket}")).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(body["error"].as_str().unwrap().starts_with("Invalid request: "), "{body}");
-    assert_eq!(
-        server.get_json(&format!("/api/objects/0/{bucket}")).await,
-        (StatusCode::BAD_REQUEST, json!({ "error": "Valid connection ID is required" }))
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("Invalid request: "),
+        "{body}"
     );
     assert_eq!(
-        server.get_json(&format!("/api/objects/{}/{bucket}", server.connection + 1000)).await,
-        (StatusCode::NOT_FOUND, json!({ "error": "Connection not found" }))
+        server.get_json(&format!("/api/objects/0/{bucket}")).await,
+        (
+            StatusCode::BAD_REQUEST,
+            json!({ "error": "Valid connection ID is required" })
+        )
+    );
+    assert_eq!(
+        server
+            .get_json(&format!(
+                "/api/objects/{}/{bucket}",
+                server.connection + 1000
+            ))
+            .await,
+        (
+            StatusCode::NOT_FOUND,
+            json!({ "error": "Connection not found" })
+        )
     );
 
     // Bodies that are not the expected JSON are 422s with a JSON error.
     let batch_delete = server.url(&format!("{objects}/batch-delete"));
     for request in [
-        server.http.post(&batch_delete).header(header::CONTENT_TYPE, "application/json").body("{"),
+        server
+            .http
+            .post(&batch_delete)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body("{"),
         server.http.post(&batch_delete).body(r#"{"keys": []}"#),
-        server.http.post(&batch_delete).json(&json!({ "keys": "a.txt" })),
-        server.http.post(server.url(&format!("{objects}/batch-copy"))).json(&json!({ "operations": [{}] })),
+        server
+            .http
+            .post(&batch_delete)
+            .json(&json!({ "keys": "a.txt" })),
+        server
+            .http
+            .post(server.url(&format!("{objects}/batch-copy")))
+            .json(&json!({ "operations": [{}] })),
     ] {
         let (status, body) = send_json(request).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-        assert!(body["error"].as_str().unwrap().starts_with("Invalid request: "), "{body}");
+        assert!(
+            body["error"]
+                .as_str()
+                .unwrap()
+                .starts_with("Invalid request: "),
+            "{body}"
+        );
     }
 
     // A body past the 32 MiB request limit is a JSON 413. One byte over, so
@@ -969,7 +1338,11 @@ async fn api_routing_failures_are_json() {
     let path = server.bucket_path("upload", bucket, "/single?key=huge.bin");
     for request in [
         server.http.post(server.url(&path)).body(oversized()),
-        server.http.post(&batch_delete).header(header::CONTENT_TYPE, "application/json").body(oversized()),
+        server
+            .http
+            .post(&batch_delete)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(oversized()),
     ] {
         let (status, body) = send_json(request).await;
         assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{body}");
@@ -981,17 +1354,30 @@ async fn api_routing_failures_are_json() {
     // that clears the cookie; only the exempt endpoints answer.
     let anonymous = reqwest::Client::new();
     let forged = "s3browser_auth_token=e30.e30.forged";
-    for (path, cookie) in [("/api/nope", None), (objects.as_str(), None), (objects.as_str(), Some(forged))] {
+    for (path, cookie) in [
+        ("/api/nope", None),
+        (objects.as_str(), None),
+        (objects.as_str(), Some(forged)),
+    ] {
         let mut request = anonymous.get(server.url(path));
         if let Some(cookie) = cookie {
             request = request.header(header::COOKIE, cookie);
         }
         let response = request.send().await.unwrap();
-        let cleared = response.headers()[header::SET_COOKIE].to_str().unwrap().to_string();
-        assert!(cleared.starts_with("s3browser_auth_token=\"\"") && cleared.contains("Max-Age=0"), "{cleared}");
+        let cleared = response.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            cleared.starts_with("s3browser_auth_token=\"\"") && cleared.contains("Max-Age=0"),
+            "{cleared}"
+        );
         assert_eq!(
             send_json_response(response).await,
-            (StatusCode::UNAUTHORIZED, json!({ "error": "Not authenticated", "code": "NotAuthenticated" })),
+            (
+                StatusCode::UNAUTHORIZED,
+                json!({ "error": "Not authenticated", "code": "NotAuthenticated" })
+            ),
             "{path}"
         );
     }
@@ -999,10 +1385,19 @@ async fn api_routing_failures_are_json() {
     assert_eq!(status, StatusCode::OK);
 
     // Outside `/api/` is the SPA, except missing static files.
-    for path in ["/", "/connection/1/browse/b/", "/connection/1/preview/b/data.json", "/api-docs"] {
+    for path in [
+        "/",
+        "/connection/1/browse/b/",
+        "/connection/1/preview/b/data.json",
+        "/api-docs",
+    ] {
         let response = anonymous.get(server.url(path)).send().await.unwrap();
         assert_eq!(response.status(), StatusCode::OK, "{path}");
-        assert_eq!(response.headers()[header::CONTENT_TYPE], "text/html; charset=utf-8", "{path}");
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "text/html; charset=utf-8",
+            "{path}"
+        );
     }
     for path in ["/assets/missing.js", "/missing.ico"] {
         let response = anonymous.get(server.url(path)).send().await.unwrap();
@@ -1033,17 +1428,45 @@ async fn batch_errors_name_each_failed_object() {
     // Request-level problems refuse the whole batch before any S3 call, even
     // when earlier entries are valid.
     let operations = |n: usize| -> Vec<Value> {
-        (0..n).map(|i| json!({ "sourceKey": format!("k{i}"), "destinationKey": format!("d{i}") })).collect()
+        (0..n)
+            .map(|i| json!({ "sourceKey": format!("k{i}"), "destinationKey": format!("d{i}") }))
+            .collect()
     };
-    let keys: Vec<Value> = (0..1001).map(|i| json!({ "key": format!("k{i}") })).collect();
+    let keys: Vec<Value> = (0..1001)
+        .map(|i| json!({ "key": format!("k{i}") }))
+        .collect();
     let cases = [
         ("/batch-delete", json!({}), "Keys must be a non-empty array"),
-        ("/batch-delete", json!({ "keys": [] }), "Keys must be a non-empty array"),
-        ("/batch-delete", json!({ "keys": [{ "key": "dir/" }, { "key": "" }, {}] }), "No valid file keys provided"),
-        ("/batch-delete", json!({ "keys": keys }), "Cannot delete more than 1000 objects at once"),
-        ("/batch-copy", json!({ "operations": [] }), "Operations must be a non-empty array"),
-        ("/batch-copy", json!({ "operations": operations(1001) }), "Cannot copy more than 1000 objects at once"),
-        ("/batch-move", json!({ "operations": operations(1001) }), "Cannot move more than 1000 objects at once"),
+        (
+            "/batch-delete",
+            json!({ "keys": [] }),
+            "Keys must be a non-empty array",
+        ),
+        (
+            "/batch-delete",
+            json!({ "keys": [{ "key": "dir/" }, { "key": "" }, {}] }),
+            "No valid file keys provided",
+        ),
+        (
+            "/batch-delete",
+            json!({ "keys": keys }),
+            "Cannot delete more than 1000 objects at once",
+        ),
+        (
+            "/batch-copy",
+            json!({ "operations": [] }),
+            "Operations must be a non-empty array",
+        ),
+        (
+            "/batch-copy",
+            json!({ "operations": operations(1001) }),
+            "Cannot copy more than 1000 objects at once",
+        ),
+        (
+            "/batch-move",
+            json!({ "operations": operations(1001) }),
+            "Cannot move more than 1000 objects at once",
+        ),
         (
             "/batch-copy",
             json!({ "operations": [{ "sourceKey": "a.txt", "destinationKey": "" }] }),
@@ -1072,7 +1495,11 @@ async fn batch_errors_name_each_failed_object() {
         ),
     ];
     for (rest, body, error) in cases {
-        assert_eq!(post(rest, body).await, (StatusCode::BAD_REQUEST, json!({ "error": error })), "{rest} {error}");
+        assert_eq!(
+            post(rest, body).await,
+            (StatusCode::BAD_REQUEST, json!({ "error": error })),
+            "{rest} {error}"
+        );
     }
     assert_eq!(fx.keys().await, ["a.txt", "b.txt", "c.txt", "held.txt"]);
 
@@ -1163,7 +1590,12 @@ async fn batch_errors_name_each_failed_object() {
     let deleted = body["deleted"].as_array().unwrap();
     assert_eq!(deleted.len(), 1, "{body}");
     assert_eq!(deleted[0]["key"], "c.txt", "{body}");
-    assert!(deleted[0]["versionId"].as_str().is_some_and(|v| !v.is_empty()), "{body}");
+    assert!(
+        deleted[0]["versionId"]
+            .as_str()
+            .is_some_and(|v| !v.is_empty()),
+        "{body}"
+    );
     let errors = body["errors"].as_array().unwrap();
     assert_eq!(errors.len(), 1, "{body}");
     assert_eq!(errors[0]["key"], "held.txt", "{body}");
@@ -1198,12 +1630,19 @@ fn second_server_is_locked_out() {
     let db = home.path().join(".s3browser").join("s3browser.db");
     let deadline = Instant::now() + Duration::from_secs(10);
     while !db.exists() {
-        assert!(Instant::now() < deadline, "first server did not create its database");
+        assert!(
+            Instant::now() < deadline,
+            "first server did not create its database"
+        );
         std::thread::sleep(Duration::from_millis(50));
     }
     let second = start(free_port()).wait_with_output().unwrap();
     first.kill().unwrap();
     first.wait().unwrap();
     assert!(!second.status.success());
-    assert!(stderr(&second).contains("Another s3browser process is already running"), "{}", stderr(&second));
+    assert!(
+        stderr(&second).contains("Another s3browser process is already running"),
+        "{}",
+        stderr(&second)
+    );
 }

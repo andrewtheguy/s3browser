@@ -57,7 +57,10 @@ impl Cipher {
     /// Derives the key, which takes tens of milliseconds; call off the async
     /// executor.
     pub fn new(key_source: &str, salt: &[u8]) -> anyhow::Result<Self> {
-        ensure!(salt.len() == SALT_LENGTH, "Salt must be exactly {SALT_LENGTH} bytes");
+        ensure!(
+            salt.len() == SALT_LENGTH,
+            "Salt must be exactly {SALT_LENGTH} bytes"
+        );
         let key = scrypt32(key_source.as_bytes(), salt);
         Ok(Self {
             cipher: Aes256Gcm::new_from_slice(&key).expect("32-byte key"),
@@ -81,7 +84,10 @@ impl Cipher {
 
     pub fn decrypt(&self, encoded: &str) -> anyhow::Result<String> {
         let combined = base64_decode(encoded).context("Invalid ciphertext: not base64")?;
-        ensure!(combined.len() >= IV_LENGTH + AUTH_TAG_LENGTH, "Invalid ciphertext: too short");
+        ensure!(
+            combined.len() >= IV_LENGTH + AUTH_TAG_LENGTH,
+            "Invalid ciphertext: too short"
+        );
         let (iv, rest) = combined.split_at(IV_LENGTH);
         let (tag, ciphertext) = rest.split_at(AUTH_TAG_LENGTH);
         let mut sealed = Vec::with_capacity(rest.len());
@@ -104,7 +110,11 @@ mod tests {
         let salt = [7u8; SALT_LENGTH];
         let cipher = Cipher::new(&"k".repeat(32), &salt).unwrap();
         let sealed = cipher.encrypt("secret-access-key");
-        assert_ne!(sealed, cipher.encrypt("secret-access-key"), "fresh IV per call");
+        assert_ne!(
+            sealed,
+            cipher.encrypt("secret-access-key"),
+            "fresh IV per call"
+        );
         assert_eq!(cipher.decrypt(&sealed).unwrap(), "secret-access-key");
 
         let other = Cipher::new(&"x".repeat(32), &salt).unwrap();
@@ -118,7 +128,12 @@ mod tests {
         // iv || tag || ciphertext from the former Python implementation, key
         // source "k" * 32, salt b"\x07" * 32, IV bytes 0..12, plaintext "hello".
         let cipher = Cipher::new(&"k".repeat(32), &[7u8; SALT_LENGTH]).unwrap();
-        assert_eq!(cipher.decrypt("AAECAwQFBgcICQoLdqu0kWIkr2R+/GZ37KgvHyklh9sN").unwrap(), "hello");
+        assert_eq!(
+            cipher
+                .decrypt("AAECAwQFBgcICQoLdqu0kWIkr2R+/GZ37KgvHyklh9sN")
+                .unwrap(),
+            "hello"
+        );
     }
 
     #[test]

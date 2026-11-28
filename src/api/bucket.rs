@@ -12,7 +12,10 @@ use crate::server::{ApiPath, AppState, BucketPath};
 use crate::validate::iso_z;
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/api/bucket/{connection_id}/{bucket}/info", get(bucket_info))
+    Router::new().route(
+        "/api/bucket/{connection_id}/{bucket}/info",
+        get(bucket_info),
+    )
 }
 
 fn is_encryption_not_supported(info: &ErrorInfo) -> bool {
@@ -27,7 +30,9 @@ fn is_encryption_not_supported(info: &ErrorInfo) -> bool {
         return true;
     }
     let message = info.message_text().to_lowercase();
-    ["not implemented", "notimplemented", "unimplemented"].iter().any(|s| message.contains(s))
+    ["not implemented", "notimplemented", "unimplemented"]
+        .iter()
+        .any(|s| message.contains(s))
 }
 
 fn is_lifecycle_not_configured(info: &ErrorInfo) -> bool {
@@ -39,11 +44,15 @@ fn is_lifecycle_not_configured(info: &ErrorInfo) -> bool {
     if not_found && info.code.is_none() && message.contains("lifecycle") {
         return true;
     }
-    message.contains("nosuchlifecycleconfiguration") || message.contains("no such lifecycle configuration")
+    message.contains("nosuchlifecycleconfiguration")
+        || message.contains("no such lifecycle configuration")
 }
 
 /// Each section is best-effort: a provider that lacks one still shows the rest.
-async fn bucket_info(State(state): State<AppState>, ApiPath(path): ApiPath<BucketPath>) -> Result<Json<Value>, AppError> {
+async fn bucket_info(
+    State(state): State<AppState>,
+    ApiPath(path): ApiPath<BucketPath>,
+) -> Result<Json<Value>, AppError> {
     let context = path.context(&state).await?;
     let bucket = context.require_bucket()?;
     let client = &context.client;
@@ -80,7 +89,10 @@ async fn bucket_info(State(state): State<AppState>, ApiPath(path): ApiPath<Bucke
         }
         Err(e) => {
             let info = ErrorInfo::of(&e);
-            if info.to_string().contains("ServerSideEncryptionConfigurationNotFoundError") {
+            if info
+                .to_string()
+                .contains("ServerSideEncryptionConfigurationNotFoundError")
+            {
                 // No default encryption configured.
             } else if is_encryption_not_supported(&info) {
                 result["encryptionError"] = json!("Not supported by this storage provider");
@@ -91,7 +103,12 @@ async fn bucket_info(State(state): State<AppState>, ApiPath(path): ApiPath<Bucke
         }
     }
 
-    match client.get_bucket_lifecycle_configuration().bucket(bucket).send().await {
+    match client
+        .get_bucket_lifecycle_configuration()
+        .bucket(bucket)
+        .send()
+        .await
+    {
         Ok(output) => {
             let rules: Vec<Value> = output
                 .rules()
@@ -160,21 +177,65 @@ mod tests {
 
     #[test]
     fn encryption_not_supported() {
-        assert!(is_encryption_not_supported(&error(None, Some(501), "generic 501")));
-        for code in ["NotImplemented", "NotImplementedException", "NotImplementedError", "UnsupportedOperation"] {
-            assert!(is_encryption_not_supported(&error(Some(code), Some(400), "boom")), "{code}");
+        assert!(is_encryption_not_supported(&error(
+            None,
+            Some(501),
+            "generic 501"
+        )));
+        for code in [
+            "NotImplemented",
+            "NotImplementedException",
+            "NotImplementedError",
+            "UnsupportedOperation",
+        ] {
+            assert!(
+                is_encryption_not_supported(&error(Some(code), Some(400), "boom")),
+                "{code}"
+            );
         }
-        assert!(is_encryption_not_supported(&error(None, None, "This op is unimplemented")));
-        assert!(!is_encryption_not_supported(&error(Some("AccessDenied"), Some(403), "boom")));
-        assert!(!is_encryption_not_supported(&error(None, None, "permission denied")));
+        assert!(is_encryption_not_supported(&error(
+            None,
+            None,
+            "This op is unimplemented"
+        )));
+        assert!(!is_encryption_not_supported(&error(
+            Some("AccessDenied"),
+            Some(403),
+            "boom"
+        )));
+        assert!(!is_encryption_not_supported(&error(
+            None,
+            None,
+            "permission denied"
+        )));
     }
 
     #[test]
     fn lifecycle_not_configured() {
-        assert!(is_lifecycle_not_configured(&error(Some("NoSuchLifecycleConfiguration"), Some(404), "boom")));
-        assert!(is_lifecycle_not_configured(&error(Some("NotFound"), Some(404), "boom")));
-        assert!(is_lifecycle_not_configured(&error(None, Some(404), "Bucket has no lifecycle policy attached")));
-        assert!(!is_lifecycle_not_configured(&error(None, Some(404), "not found")));
-        assert!(!is_lifecycle_not_configured(&error(Some("AccessDenied"), Some(403), "boom")));
+        assert!(is_lifecycle_not_configured(&error(
+            Some("NoSuchLifecycleConfiguration"),
+            Some(404),
+            "boom"
+        )));
+        assert!(is_lifecycle_not_configured(&error(
+            Some("NotFound"),
+            Some(404),
+            "boom"
+        )));
+        assert!(is_lifecycle_not_configured(&error(
+            None,
+            Some(404),
+            "Bucket has no lifecycle policy attached"
+        )));
+        assert!(!is_lifecycle_not_configured(&error(
+            None,
+            Some(404),
+            "not found"
+        )));
+        assert!(!is_lifecycle_not_configured(&error(
+            Some("AccessDenied"),
+            Some(403),
+            "boom"
+        )));
     }
 }
