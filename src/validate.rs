@@ -35,7 +35,9 @@ pub fn has_unsafe_chars(value: &str) -> bool {
 }
 
 pub fn validate_object_key(value: Option<&str>, message: &str) -> Result<String, AppError> {
-    let value = value.filter(|v| !v.is_empty()).ok_or_else(|| AppError::bad_request(message))?;
+    let value = value
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| AppError::bad_request(message))?;
     if has_unsafe_chars(value) {
         return Err(AppError::bad_request(
             "Invalid character in key: control characters and backslashes not allowed",
@@ -48,7 +50,9 @@ pub fn validate_object_key(value: Option<&str>, message: &str) -> Result<String,
         return Err(AppError::bad_request("Directory traversal not allowed"));
     }
     if value.len() > MAX_KEY_BYTES {
-        return Err(AppError::bad_request("Key exceeds maximum length of 1024 bytes"));
+        return Err(AppError::bad_request(
+            "Key exceeds maximum length of 1024 bytes",
+        ));
     }
     Ok(value.to_string())
 }
@@ -60,7 +64,9 @@ pub fn validate_copy_key(value: &str, label: &str) -> Result<(), AppError> {
         )));
     }
     if value.starts_with('/') || value.split('/').any(|segment| segment == "..") {
-        return Err(AppError::bad_request(format!("Invalid {label}: Invalid object key")));
+        return Err(AppError::bad_request(format!(
+            "Invalid {label}: Invalid object key"
+        )));
     }
     if value.len() > MAX_KEY_BYTES {
         return Err(AppError::bad_request(format!(
@@ -84,7 +90,9 @@ pub fn sanitize_folder_path(value: Option<&str>) -> Result<String, AppError> {
     }
     let folder_path = format!("{}/", segments.join("/"));
     if folder_path.len() > MAX_KEY_BYTES {
-        return Err(AppError::bad_request("Folder path exceeds maximum length of 1024 bytes"));
+        return Err(AppError::bad_request(
+            "Folder path exceeds maximum length of 1024 bytes",
+        ));
     }
     Ok(folder_path)
 }
@@ -107,13 +115,18 @@ pub struct VersionMarkers {
 }
 
 /// The two ListObjectVersions markers as one opaque continuation token.
-pub fn encode_version_token(key_marker: Option<&str>, version_id_marker: Option<&str>) -> Option<String> {
+pub fn encode_version_token(
+    key_marker: Option<&str>,
+    version_id_marker: Option<&str>,
+) -> Option<String> {
     let key_marker = key_marker.filter(|k| !k.is_empty())?;
     let markers = VersionMarkers {
         key_marker: Some(key_marker.to_string()),
         version_id_marker: version_id_marker.map(str::to_string),
     };
-    Some(base64_encode(&serde_json::to_vec(&markers).expect("markers serialize")))
+    Some(base64_encode(
+        &serde_json::to_vec(&markers).expect("markers serialize"),
+    ))
 }
 
 pub fn decode_version_token(token: Option<&str>) -> VersionMarkers {
@@ -122,8 +135,14 @@ pub fn decode_version_token(token: Option<&str>) -> VersionMarkers {
         .and_then(base64_decode)
         .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
         .map(|value| VersionMarkers {
-            key_marker: value.get("keyMarker").and_then(|v| v.as_str()).map(str::to_string),
-            version_id_marker: value.get("versionIdMarker").and_then(|v| v.as_str()).map(str::to_string),
+            key_marker: value
+                .get("keyMarker")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+            version_id_marker: value
+                .get("versionIdMarker")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
         })
         .unwrap_or_default()
 }
@@ -135,7 +154,10 @@ fn is_mime_token(value: &str) -> bool {
 }
 
 fn is_param_token(value: &str) -> bool {
-    !value.is_empty() && value.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    !value.is_empty()
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
 }
 
 /// A client-supplied content type, if it is a plain `type/subtype` with
@@ -178,14 +200,21 @@ fn is_filename_noise(c: char) -> bool {
 
 fn collapse_whitespace(value: &str) -> String {
     let collapsed = value.split_whitespace().collect::<Vec<_>>().join(" ");
-    if collapsed.is_empty() { "download".to_string() } else { collapsed }
+    if collapsed.is_empty() {
+        "download".to_string()
+    } else {
+        collapsed
+    }
 }
 
 /// A filename without control, quoting or invisible formatting characters,
 /// whitespace collapsed and capped at `MAX_FILENAME_BYTES`; other non-ASCII
 /// characters are kept.
 pub fn clean_filename(filename: &str) -> String {
-    let kept: String = filename.chars().filter(|&c| !is_filename_noise(c)).collect();
+    let kept: String = filename
+        .chars()
+        .filter(|&c| !is_filename_noise(c))
+        .collect();
     let mut cleaned = collapse_whitespace(&kept);
     if cleaned.len() > MAX_FILENAME_BYTES {
         let cut = cleaned.floor_char_boundary(MAX_FILENAME_BYTES);
@@ -211,7 +240,10 @@ pub fn quote(value: &str, safe: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for &byte in value.as_bytes() {
         let c = byte as char;
-        if byte.is_ascii_alphanumeric() || "_.-~".contains(c) || (byte.is_ascii() && safe.contains(c)) {
+        if byte.is_ascii_alphanumeric()
+            || "_.-~".contains(c)
+            || (byte.is_ascii() && safe.contains(c))
+        {
             out.push(c);
         } else {
             out.push_str(&format!("%{byte:02X}"));
@@ -221,8 +253,15 @@ pub fn quote(value: &str, safe: &str) -> String {
 }
 
 pub fn build_content_disposition(disposition: &str, raw_filename: &str) -> String {
-    let filtered: String = raw_filename.chars().filter(|&c| !is_filename_noise(c)).collect();
-    let name = if filtered.trim().is_empty() { "download" } else { filtered.as_str() };
+    let filtered: String = raw_filename
+        .chars()
+        .filter(|&c| !is_filename_noise(c))
+        .collect();
+    let name = if filtered.trim().is_empty() {
+        "download"
+    } else {
+        filtered.as_str()
+    };
     let ascii_name = sanitize_filename(name);
     let encoded = quote(name, "/");
     format!("{disposition}; filename=\"{ascii_name}\"; filename*=UTF-8''{encoded}")
@@ -241,13 +280,32 @@ mod tests {
 
     #[test]
     fn object_keys() {
-        assert_eq!(validate_object_key(Some("a/b.txt"), "x").unwrap(), "a/b.txt");
-        assert_eq!(bad_request(validate_object_key(None, "Key is required")), "Key is required");
-        assert_eq!(bad_request(validate_object_key(Some(""), "Key is required")), "Key is required");
-        assert!(bad_request(validate_object_key(Some("a\\b"), "x")).starts_with("Invalid character"));
-        assert!(bad_request(validate_object_key(Some("a\nb"), "x")).starts_with("Invalid character"));
-        assert_eq!(bad_request(validate_object_key(Some("/a"), "x")), "Absolute paths not allowed");
-        assert_eq!(bad_request(validate_object_key(Some("a/../b"), "x")), "Directory traversal not allowed");
+        assert_eq!(
+            validate_object_key(Some("a/b.txt"), "x").unwrap(),
+            "a/b.txt"
+        );
+        assert_eq!(
+            bad_request(validate_object_key(None, "Key is required")),
+            "Key is required"
+        );
+        assert_eq!(
+            bad_request(validate_object_key(Some(""), "Key is required")),
+            "Key is required"
+        );
+        assert!(
+            bad_request(validate_object_key(Some("a\\b"), "x")).starts_with("Invalid character")
+        );
+        assert!(
+            bad_request(validate_object_key(Some("a\nb"), "x")).starts_with("Invalid character")
+        );
+        assert_eq!(
+            bad_request(validate_object_key(Some("/a"), "x")),
+            "Absolute paths not allowed"
+        );
+        assert_eq!(
+            bad_request(validate_object_key(Some("a/../b"), "x")),
+            "Directory traversal not allowed"
+        );
         assert!(validate_object_key(Some("a/..b/c"), "x").is_ok());
         assert!(validate_object_key(Some(&"é".repeat(513)), "x").is_err());
         assert!(validate_object_key(Some(&"é".repeat(512)), "x").is_ok());
@@ -260,16 +318,31 @@ mod tests {
             bad_request(validate_copy_key("", "sourceKey")),
             "Invalid sourceKey: Key must be a non-empty string"
         );
-        assert_eq!(bad_request(validate_copy_key("/a", "destinationKey")), "Invalid destinationKey: Invalid object key");
+        assert_eq!(
+            bad_request(validate_copy_key("/a", "destinationKey")),
+            "Invalid destinationKey: Invalid object key"
+        );
     }
 
     #[test]
     fn folder_paths() {
         assert_eq!(sanitize_folder_path(Some("  //a//b/ ")).unwrap(), "a/b/");
-        assert_eq!(sanitize_folder_path(Some("new folder")).unwrap(), "new folder/");
-        assert_eq!(bad_request(sanitize_folder_path(Some("a/../b"))), "Path traversal is not allowed");
-        assert_eq!(bad_request(sanitize_folder_path(Some(" / "))), "Folder path cannot be empty");
-        assert_eq!(bad_request(sanitize_folder_path(None)), "Folder path must be a string");
+        assert_eq!(
+            sanitize_folder_path(Some("new folder")).unwrap(),
+            "new folder/"
+        );
+        assert_eq!(
+            bad_request(sanitize_folder_path(Some("a/../b"))),
+            "Path traversal is not allowed"
+        );
+        assert_eq!(
+            bad_request(sanitize_folder_path(Some(" / "))),
+            "Folder path cannot be empty"
+        );
+        assert_eq!(
+            bad_request(sanitize_folder_path(None)),
+            "Folder path must be a string"
+        );
     }
 
     #[test]
@@ -293,19 +366,42 @@ mod tests {
             encode_version_token(Some("a"), Some("v1")).unwrap(),
             "eyJrZXlNYXJrZXIiOiJhIiwidmVyc2lvbklkTWFya2VyIjoidjEifQ=="
         );
-        assert_eq!(decode_version_token(Some("not base64!")), VersionMarkers::default());
-        assert_eq!(decode_version_token(Some("WzFd")), VersionMarkers::default());
+        assert_eq!(
+            decode_version_token(Some("not base64!")),
+            VersionMarkers::default()
+        );
+        assert_eq!(
+            decode_version_token(Some("WzFd")),
+            VersionMarkers::default()
+        );
     }
 
     #[test]
     fn content_types() {
-        for ok in ["text/plain", "text/plain; charset=utf-8", "application/vnd.api+json;a=b;  c=d"] {
+        for ok in [
+            "text/plain",
+            "text/plain; charset=utf-8",
+            "application/vnd.api+json;a=b;  c=d",
+        ] {
             assert_eq!(validate_content_type(Some(ok)).as_deref(), Some(ok), "{ok}");
         }
-        for bad in ["", "text", "/plain", "text/", "text/plain;", "text/plain; a", "text/html\r\nX: y", "te xt/plain", "text/plain; a=b c"] {
+        for bad in [
+            "",
+            "text",
+            "/plain",
+            "text/",
+            "text/plain;",
+            "text/plain; a",
+            "text/html\r\nX: y",
+            "te xt/plain",
+            "text/plain; a=b c",
+        ] {
             assert_eq!(validate_content_type(Some(bad)), None, "{bad:?}");
         }
-        assert_eq!(validate_content_type(Some(&format!("text/{}", "a".repeat(260)))), None);
+        assert_eq!(
+            validate_content_type(Some(&format!("text/{}", "a".repeat(260)))),
+            None
+        );
     }
 
     #[test]
@@ -315,11 +411,17 @@ mod tests {
         assert_eq!(sanitize_filename("\"\""), "download");
         assert_eq!(clean_filename(" 報告\u{1}  \"一\".zip "), "報告 一.zip");
         assert_eq!(clean_filename(";"), "download");
-        assert_eq!(clean_filename("invoice\u{202E}fdp\u{200B}\u{85}.exe"), "invoicefdp.exe");
+        assert_eq!(
+            clean_filename("invoice\u{202E}fdp\u{200B}\u{85}.exe"),
+            "invoicefdp.exe"
+        );
         assert_eq!(sanitize_filename("報告\u{3000}1.pdf"), "___1.pdf");
         let long = clean_filename(&"報".repeat(200));
         assert_eq!(long, "報".repeat(MAX_FILENAME_BYTES / 3));
-        assert_eq!(clean_filename(&format!("{}  b", "a".repeat(MAX_FILENAME_BYTES - 1))), "a".repeat(MAX_FILENAME_BYTES - 1));
+        assert_eq!(
+            clean_filename(&format!("{}  b", "a".repeat(MAX_FILENAME_BYTES - 1))),
+            "a".repeat(MAX_FILENAME_BYTES - 1)
+        );
         assert_eq!(
             build_content_disposition("attachment", "報告 1.pdf"),
             "attachment; filename=\"__ 1.pdf\"; filename*=UTF-8''%E5%A0%B1%E5%91%8A%201.pdf"
@@ -340,6 +442,9 @@ mod tests {
         assert_eq!(extract_file_name("a/b/c.txt"), "c.txt");
         assert_eq!(extract_file_name("a/b/"), "b");
         assert_eq!(extract_file_name("top"), "top");
-        assert_eq!(epoch_iso(1_700_000_000).as_deref(), Some("2023-11-14T22:13:20Z"));
+        assert_eq!(
+            epoch_iso(1_700_000_000).as_deref(),
+            Some("2023-11-14T22:13:20Z")
+        );
     }
 }

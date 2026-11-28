@@ -101,9 +101,11 @@ impl Db {
     /// key the database was initialized with.
     pub async fn open(path: &Path, encryption_key_source: &str) -> anyhow::Result<Self> {
         let pool = connect(path, DB_BUSY_TIMEOUT).await?;
-        sqlx::query("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-            .execute(&pool)
-            .await?;
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+        )
+        .execute(&pool)
+        .await?;
         let salt = load_or_create_salt(&pool).await?;
         let key_source = encryption_key_source.to_string();
         let cipher = tokio::task::spawn_blocking(move || Cipher::new(&key_source, &salt)).await??;
@@ -141,9 +143,10 @@ impl Db {
     }
 
     async fn verify_encryption_key(&self) -> anyhow::Result<()> {
-        let stored: Option<String> = sqlx::query_scalar("SELECT value FROM metadata WHERE key = 'key_check'")
-            .fetch_optional(&self.pool)
-            .await?;
+        let stored: Option<String> =
+            sqlx::query_scalar("SELECT value FROM metadata WHERE key = 'key_check'")
+                .fetch_optional(&self.pool)
+                .await?;
         let Some(stored) = stored else {
             let secrets: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM s3_connections")
                 .fetch_one(&self.pool)
@@ -182,8 +185,13 @@ impl Db {
             .await
     }
 
-    pub async fn save_connection(&self, input: SaveConnection<'_>) -> Result<S3Connection, SaveError> {
-        let encrypted = input.secret_access_key.map(|secret| self.cipher.encrypt(secret));
+    pub async fn save_connection(
+        &self,
+        input: SaveConnection<'_>,
+    ) -> Result<S3Connection, SaveError> {
+        let encrypted = input
+            .secret_access_key
+            .map(|secret| self.cipher.encrypt(secret));
         let id = match input.id {
             Some(id) => {
                 let result = sqlx::query(
@@ -210,7 +218,10 @@ impl Db {
             }
             None => {
                 let Some(encrypted) = encrypted else {
-                    return Err(anyhow::anyhow!("Secret access key is required for new connections").into());
+                    return Err(anyhow::anyhow!(
+                        "Secret access key is required for new connections"
+                    )
+                    .into());
                 };
                 sqlx::query(
                     "INSERT INTO s3_connections
@@ -243,7 +254,12 @@ impl Db {
 
     /// Mark a connection as used now and, when the request named a bucket,
     /// move that bucket to the front of the connection's recent buckets.
-    pub async fn touch(&self, connection_id: i64, bucket: Option<&str>, now_ms: i64) -> sqlx::Result<()> {
+    pub async fn touch(
+        &self,
+        connection_id: i64,
+        bucket: Option<&str>,
+        now_ms: i64,
+    ) -> sqlx::Result<()> {
         sqlx::query("UPDATE s3_connections SET last_used_at = unixepoch() WHERE id = ?")
             .bind(connection_id)
             .execute(&self.pool)
@@ -298,7 +314,12 @@ impl Db {
     pub fn decrypt_secret(&self, connection: &S3Connection) -> anyhow::Result<String> {
         self.cipher
             .decrypt(&connection.secret_access_key)
-            .with_context(|| format!("failed to decrypt the secret key of connection {}", connection.id))
+            .with_context(|| {
+                format!(
+                    "failed to decrypt the secret key of connection {}",
+                    connection.id
+                )
+            })
     }
 
     pub async fn close(&self) {
@@ -307,9 +328,10 @@ impl Db {
 }
 
 async fn load_or_create_salt(pool: &SqlitePool) -> anyhow::Result<Vec<u8>> {
-    let stored: Option<String> = sqlx::query_scalar("SELECT value FROM metadata WHERE key = 'encryption_salt'")
-        .fetch_optional(pool)
-        .await?;
+    let stored: Option<String> =
+        sqlx::query_scalar("SELECT value FROM metadata WHERE key = 'encryption_salt'")
+            .fetch_optional(pool)
+            .await?;
     if let Some(stored) = stored {
         let salt = base64_decode(&stored).unwrap_or_default();
         if salt.len() != SALT_LENGTH {
@@ -427,7 +449,10 @@ END;
 
 /// Escape `\`, `%` and `_` for a `LIKE … ESCAPE '\'` pattern.
 fn escape_like(value: &str) -> String {
-    value.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+    value
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
 }
 
 /// The search index database.
@@ -451,12 +476,16 @@ impl IndexDb {
         for suffix in ["", "-wal", "-shm"] {
             let file = path.with_file_name(format!(
                 "{}{suffix}",
-                path.file_name().context("index path has no file name")?.to_string_lossy()
+                path.file_name()
+                    .context("index path has no file name")?
+                    .to_string_lossy()
             ));
             match std::fs::remove_file(&file) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e).with_context(|| format!("failed to delete {}", file.display())),
+                Err(e) => {
+                    return Err(e).with_context(|| format!("failed to delete {}", file.display()));
+                }
             }
         }
         Self::open(path).await
@@ -466,7 +495,11 @@ impl IndexDb {
         self.pool.close().await;
     }
 
-    pub async fn get_or_create_bucket(&self, endpoint_host: &str, bucket: &str) -> sqlx::Result<i64> {
+    pub async fn get_or_create_bucket(
+        &self,
+        endpoint_host: &str,
+        bucket: &str,
+    ) -> sqlx::Result<i64> {
         sqlx::query(
             "INSERT INTO s3_indexed_buckets (endpoint_host, bucket) VALUES (?, ?)
              ON CONFLICT(endpoint_host, bucket) DO NOTHING",
@@ -475,15 +508,20 @@ impl IndexDb {
         .bind(bucket)
         .execute(&self.pool)
         .await?;
-        sqlx::query_scalar("SELECT id FROM s3_indexed_buckets WHERE endpoint_host = ? AND bucket = ?",
+        sqlx::query_scalar(
+            "SELECT id FROM s3_indexed_buckets WHERE endpoint_host = ? AND bucket = ?",
         )
         .bind(endpoint_host)
-            .bind(bucket)
-            .fetch_one(&self.pool)
-            .await
+        .bind(bucket)
+        .fetch_one(&self.pool)
+        .await
     }
 
-    pub async fn status(&self, endpoint_host: &str, bucket: &str) -> sqlx::Result<Option<IndexedBucket>> {
+    pub async fn status(
+        &self,
+        endpoint_host: &str,
+        bucket: &str,
+    ) -> sqlx::Result<Option<IndexedBucket>> {
         sqlx::query_as(
             "SELECT id, last_completed_at, object_count FROM s3_indexed_buckets WHERE endpoint_host = ? AND bucket = ?",
         )
@@ -493,7 +531,11 @@ impl IndexDb {
         .await
     }
 
-    pub async fn mark_completed(&self, indexed_bucket_id: i64, object_count: i64) -> sqlx::Result<()> {
+    pub async fn mark_completed(
+        &self,
+        indexed_bucket_id: i64,
+        object_count: i64,
+    ) -> sqlx::Result<()> {
         sqlx::query("UPDATE s3_indexed_buckets SET last_completed_at = unixepoch(), object_count = ? WHERE id = ?")
             .bind(object_count)
             .bind(indexed_bucket_id)
@@ -503,11 +545,16 @@ impl IndexDb {
     }
 
     /// `key → last_modified` for the given keys already in the index.
-    pub async fn last_modified_by_key(&self, indexed_bucket_id: i64, keys: &[&str]) -> sqlx::Result<HashMap<String, i64>> {
+    pub async fn last_modified_by_key(
+        &self,
+        indexed_bucket_id: i64,
+        keys: &[&str],
+    ) -> sqlx::Result<HashMap<String, i64>> {
         let mut result = HashMap::new();
         for chunk in keys.chunks(KEY_LOOKUP_CHUNK) {
-            let mut query: QueryBuilder<Sqlite> =
-                QueryBuilder::new("SELECT key, last_modified FROM s3_object_index WHERE indexed_bucket_id = ");
+            let mut query: QueryBuilder<Sqlite> = QueryBuilder::new(
+                "SELECT key, last_modified FROM s3_object_index WHERE indexed_bucket_id = ",
+            );
             query.push_bind(indexed_bucket_id).push(" AND key IN (");
             let mut separated = query.separated(", ");
             for key in chunk {
@@ -523,7 +570,12 @@ impl IndexDb {
 
     /// Insert or refresh one listing page. A row whose `last_modified` is
     /// unchanged keeps its stored size and content and only has `seen_at` bumped.
-    pub async fn upsert_batch(&self, indexed_bucket_id: i64, seen_at: i64, rows: &[IndexRow]) -> sqlx::Result<UpsertCounts> {
+    pub async fn upsert_batch(
+        &self,
+        indexed_bucket_id: i64,
+        seen_at: i64,
+        rows: &[IndexRow],
+    ) -> sqlx::Result<UpsertCounts> {
         let mut counts = UpsertCounts::default();
         if rows.is_empty() {
             return Ok(counts);
@@ -565,29 +617,42 @@ impl IndexDb {
     /// previous run left, or a rerun within the same second (or after the
     /// clock stepped back) would sweep nothing.
     pub async fn next_run_stamp(&self, indexed_bucket_id: i64, now: i64) -> sqlx::Result<i64> {
-        let latest: Option<i64> = sqlx::query_scalar("SELECT MAX(seen_at) FROM s3_object_index WHERE indexed_bucket_id = ?")
-            .bind(indexed_bucket_id)
-            .fetch_one(&self.pool)
-            .await?;
+        let latest: Option<i64> = sqlx::query_scalar(
+            "SELECT MAX(seen_at) FROM s3_object_index WHERE indexed_bucket_id = ?",
+        )
+        .bind(indexed_bucket_id)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(latest.map_or(now, |latest| now.max(latest + 1)))
     }
 
     /// Delete rows not seen since `run_started_at`: objects gone from the bucket.
-    pub async fn sweep_stale(&self, indexed_bucket_id: i64, run_started_at: i64) -> sqlx::Result<u64> {
-        let result = sqlx::query("DELETE FROM s3_object_index WHERE indexed_bucket_id = ? AND seen_at < ?")
-            .bind(indexed_bucket_id)
-            .bind(run_started_at)
-            .execute(&self.pool)
-            .await?;
+    pub async fn sweep_stale(
+        &self,
+        indexed_bucket_id: i64,
+        run_started_at: i64,
+    ) -> sqlx::Result<u64> {
+        let result =
+            sqlx::query("DELETE FROM s3_object_index WHERE indexed_bucket_id = ? AND seen_at < ?")
+                .bind(indexed_bucket_id)
+                .bind(run_started_at)
+                .execute(&self.pool)
+                .await?;
         Ok(result.rows_affected())
     }
 
     /// Substring search over keys and indexed content: one page of hits plus
     /// the total match count.
-    pub async fn search(&self, indexed_bucket_id: i64, params: &SearchParams<'_>) -> sqlx::Result<(Vec<SearchHit>, i64)> {
+    pub async fn search(
+        &self,
+        indexed_bucket_id: i64,
+        params: &SearchParams<'_>,
+    ) -> sqlx::Result<(Vec<SearchHit>, i64)> {
         let like = format!("%{}%", escape_like(params.query));
         let push_where = |query: &mut QueryBuilder<Sqlite>| {
-            query.push(" WHERE indexed_bucket_id = ").push_bind(indexed_bucket_id);
+            query
+                .push(" WHERE indexed_bucket_id = ")
+                .push_bind(indexed_bucket_id);
             query
                 .push(" AND (key LIKE ")
                 .push_bind(like.clone())
@@ -608,7 +673,9 @@ impl IndexDb {
             }
         };
 
-        let mut select: QueryBuilder<Sqlite> = QueryBuilder::new("SELECT key, last_modified, size, CASE WHEN content IS NOT NULL AND INSTR(LOWER(content), LOWER(");
+        let mut select: QueryBuilder<Sqlite> = QueryBuilder::new(
+            "SELECT key, last_modified, size, CASE WHEN content IS NOT NULL AND INSTR(LOWER(content), LOWER(",
+        );
         select
             .push_bind(params.query)
             .push(")) > 0 THEN SUBSTR(content, MAX(1, INSTR(LOWER(content), LOWER(")
@@ -625,13 +692,23 @@ impl IndexDb {
         push_where(&mut select);
         let direction = if params.descending { "DESC" } else { "ASC" };
         match params.sort {
-            SearchSort::LastModified => select.push(format!(" ORDER BY last_modified {direction}, key ASC")),
+            SearchSort::LastModified => {
+                select.push(format!(" ORDER BY last_modified {direction}, key ASC"))
+            }
             SearchSort::Key => select.push(format!(" ORDER BY key {direction}")),
         };
-        select.push(" LIMIT ").push_bind(params.limit).push(" OFFSET ").push_bind(params.offset);
-        let hits = select.build_query_as::<SearchHit>().fetch_all(&self.pool).await?;
+        select
+            .push(" LIMIT ")
+            .push_bind(params.limit)
+            .push(" OFFSET ")
+            .push_bind(params.offset);
+        let hits = select
+            .build_query_as::<SearchHit>()
+            .fetch_all(&self.pool)
+            .await?;
 
-        let mut count: QueryBuilder<Sqlite> = QueryBuilder::new("SELECT COUNT(*) FROM s3_object_index");
+        let mut count: QueryBuilder<Sqlite> =
+            QueryBuilder::new("SELECT COUNT(*) FROM s3_object_index");
         push_where(&mut count);
         let total: i64 = count.build_query_scalar().fetch_one(&self.pool).await?;
         Ok((hits, total))
@@ -663,7 +740,10 @@ mod tests {
         let path = dir.path().join("s3browser.db");
         let db = Db::open(&path, KEY).await.unwrap();
 
-        let saved = db.save_connection(save("prod", Some("s3cret"))).await.unwrap();
+        let saved = db
+            .save_connection(save("prod", Some("s3cret")))
+            .await
+            .unwrap();
         assert_ne!(saved.secret_access_key, "s3cret");
         assert_eq!(db.decrypt_secret(&saved).unwrap(), "s3cret");
         assert!(matches!(
@@ -681,11 +761,18 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!((updated.profile_name.as_str(), updated.bucket.as_deref()), ("renamed", None));
+        assert_eq!(
+            (updated.profile_name.as_str(), updated.bucket.as_deref()),
+            ("renamed", None)
+        );
         assert!(!updated.auto_detect_region);
         assert_eq!(db.decrypt_secret(&updated).unwrap(), "s3cret");
         assert!(matches!(
-            db.save_connection(SaveConnection { id: Some(999), ..save("x", None) }).await,
+            db.save_connection(SaveConnection {
+                id: Some(999),
+                ..save("x", None)
+            })
+            .await,
             Err(SaveError::NotFound)
         ));
 
@@ -698,24 +785,45 @@ mod tests {
     #[tokio::test]
     async fn touch_keeps_the_most_recent_buckets_in_order() {
         let dir = tempfile::tempdir().unwrap();
-        let db = Db::open(&dir.path().join("s3browser.db"), KEY).await.unwrap();
-        let saved = db.save_connection(save("prod", Some("s3cret"))).await.unwrap();
-        let other = db.save_connection(save("other", Some("s3cret"))).await.unwrap();
+        let db = Db::open(&dir.path().join("s3browser.db"), KEY)
+            .await
+            .unwrap();
+        let saved = db
+            .save_connection(save("prod", Some("s3cret")))
+            .await
+            .unwrap();
+        let other = db
+            .save_connection(save("other", Some("s3cret")))
+            .await
+            .unwrap();
 
         // Touching without a bucket records nothing.
         db.touch(saved.id, None, 1).await.unwrap();
         assert!(db.recent_buckets_for(saved.id).await.unwrap().is_empty());
 
         for i in 1..=(RECENT_BUCKETS_LIMIT + 1) {
-            db.touch(saved.id, Some(&format!("b{i}")), 1_000 + i).await.unwrap();
+            db.touch(saved.id, Some(&format!("b{i}")), 1_000 + i)
+                .await
+                .unwrap();
         }
         db.touch(other.id, Some("elsewhere"), 5_000).await.unwrap();
-        let names = |rows: Vec<RecentBucket>| rows.into_iter().map(|r| r.bucket).collect::<Vec<_>>();
+        let names =
+            |rows: Vec<RecentBucket>| rows.into_iter().map(|r| r.bucket).collect::<Vec<_>>();
 
         let recent = db.recent_buckets_for(saved.id).await.unwrap();
         assert_eq!(recent.len() as i64, RECENT_BUCKETS_LIMIT);
-        assert_eq!(recent[0], RecentBucket { connection_id: saved.id, bucket: "b9".into(), last_used_at: 1_009 });
-        assert!(!names(recent.clone()).contains(&"b1".to_string()), "oldest bucket is pruned");
+        assert_eq!(
+            recent[0],
+            RecentBucket {
+                connection_id: saved.id,
+                bucket: "b9".into(),
+                last_used_at: 1_009
+            }
+        );
+        assert!(
+            !names(recent.clone()).contains(&"b1".to_string()),
+            "oldest bucket is pruned"
+        );
 
         // Re-opening a bucket moves it to the front without adding a row.
         db.touch(saved.id, Some("b2"), 9_000).await.unwrap();
@@ -725,7 +833,10 @@ mod tests {
 
         let all = db.recent_buckets().await.unwrap();
         assert_eq!(all.len() as i64, RECENT_BUCKETS_LIMIT + 1);
-        assert!(all.iter().any(|r| r.connection_id == other.id && r.bucket == "elsewhere"));
+        assert!(
+            all.iter()
+                .any(|r| r.connection_id == other.id && r.bucket == "elsewhere")
+        );
 
         // Deleting the connection drops its recent buckets.
         assert!(db.delete_connection(saved.id).await.unwrap());
@@ -739,10 +850,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("s3browser.db");
         let db = Db::open(&path, KEY).await.unwrap();
-        db.save_connection(save("prod", Some("s3cret"))).await.unwrap();
+        db.save_connection(save("prod", Some("s3cret")))
+            .await
+            .unwrap();
         db.close().await;
 
-        let error = Db::open(&path, &"z".repeat(32)).await.err().unwrap().to_string();
+        let error = Db::open(&path, &"z".repeat(32))
+            .await
+            .err()
+            .unwrap()
+            .to_string();
         assert!(error.starts_with("Encryption key mismatch"), "{error}");
         let db = Db::open(&path, KEY).await.unwrap();
         assert_eq!(db.connections().await.unwrap().len(), 1);
@@ -775,7 +892,10 @@ mod tests {
         let path = dir.path().join("index.db");
         let index = IndexDb::open(&path).await.unwrap();
         let bucket = index.get_or_create_bucket("host", "b").await.unwrap();
-        assert_eq!(index.get_or_create_bucket("host", "b").await.unwrap(), bucket);
+        assert_eq!(
+            index.get_or_create_bucket("host", "b").await.unwrap(),
+            bucket
+        );
 
         let counts = index
             .upsert_batch(
@@ -789,7 +909,14 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(counts, UpsertCounts { added: 3, updated: 0, touched: 0 });
+        assert_eq!(
+            counts,
+            UpsertCounts {
+                added: 3,
+                updated: 0,
+                touched: 0
+            }
+        );
         assert_eq!(index.next_run_stamp(bucket, 100).await.unwrap(), 101);
         assert_eq!(index.next_run_stamp(bucket, 200).await.unwrap(), 200);
 
@@ -797,11 +924,17 @@ mod tests {
         assert_eq!(total, 1);
         assert_eq!(hits[0].key, "docs/readme.md");
         assert_eq!(hits[0].content_match_count, 2);
-        assert_eq!(hits[0].content_snippet.as_deref(), Some("Hello World, hello again"));
+        assert_eq!(
+            hits[0].content_snippet.as_deref(),
+            Some("Hello World, hello again")
+        );
 
         // `_` is literal, not a wildcard; key matches have no snippet.
         let (hits, _) = index.search(bucket, &params("notes_")).await.unwrap();
-        assert_eq!(hits.iter().map(|h| h.key.as_str()).collect::<Vec<_>>(), ["docs/notes_1.txt"]);
+        assert_eq!(
+            hits.iter().map(|h| h.key.as_str()).collect::<Vec<_>>(),
+            ["docs/notes_1.txt"]
+        );
         assert_eq!(hits[0].content_snippet, None);
         let (_, total) = index.search(bucket, &params("notesx")).await.unwrap();
         assert_eq!(total, 0);
@@ -826,11 +959,21 @@ mod tests {
             .upsert_batch(
                 bucket,
                 200,
-                &[row("docs/readme.md", 1, None), row("docs/notes_1.txt", 5, Some("now says hello"))],
+                &[
+                    row("docs/readme.md", 1, None),
+                    row("docs/notes_1.txt", 5, Some("now says hello")),
+                ],
             )
             .await
             .unwrap();
-        assert_eq!(counts, UpsertCounts { added: 0, updated: 1, touched: 1 });
+        assert_eq!(
+            counts,
+            UpsertCounts {
+                added: 0,
+                updated: 1,
+                touched: 1
+            }
+        );
         assert_eq!(index.sweep_stale(bucket, 200).await.unwrap(), 1);
         let (hits, _) = index.search(bucket, &params("hello")).await.unwrap();
         assert_eq!(

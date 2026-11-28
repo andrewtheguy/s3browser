@@ -22,13 +22,72 @@ const SLOW_FETCH_MS: u128 = 1000;
 const REFETCH_LAST_MODIFIED: i64 = 0;
 
 const TEXT_EXTENSIONS: &[&str] = &[
-    "txt", "md", "markdown", "rst", "json", "jsonc", "jsonl", "ndjson", "csv", "tsv", "log", "xml", "html", "htm",
-    "yml", "yaml", "toml", "ini", "conf", "cfg", "env", "css", "scss", "less", "js", "mjs", "cjs", "jsx", "ts", "tsx",
-    "vue", "svelte", "py", "rb", "go", "rs", "java", "kt", "swift", "c", "h", "cc", "cpp", "hpp", "sh", "bash", "zsh",
-    "fish", "ps1", "sql", "tf", "hcl", "gitignore", "editorconfig", "lock",
+    "txt",
+    "md",
+    "markdown",
+    "rst",
+    "json",
+    "jsonc",
+    "jsonl",
+    "ndjson",
+    "csv",
+    "tsv",
+    "log",
+    "xml",
+    "html",
+    "htm",
+    "yml",
+    "yaml",
+    "toml",
+    "ini",
+    "conf",
+    "cfg",
+    "env",
+    "css",
+    "scss",
+    "less",
+    "js",
+    "mjs",
+    "cjs",
+    "jsx",
+    "ts",
+    "tsx",
+    "vue",
+    "svelte",
+    "py",
+    "rb",
+    "go",
+    "rs",
+    "java",
+    "kt",
+    "swift",
+    "c",
+    "h",
+    "cc",
+    "cpp",
+    "hpp",
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "ps1",
+    "sql",
+    "tf",
+    "hcl",
+    "gitignore",
+    "editorconfig",
+    "lock",
 ];
 const TEXT_BASENAMES: &[&str] = &[
-    "readme", "license", "licence", "copying", "authors", "changelog", "makefile", "dockerfile", "jenkinsfile",
+    "readme",
+    "license",
+    "licence",
+    "copying",
+    "authors",
+    "changelog",
+    "makefile",
+    "dockerfile",
+    "jenkinsfile",
     "procfile",
 ];
 const TEXT_APP_TYPES: &[&str] = &[
@@ -48,7 +107,8 @@ fn has_text_extension(key: &str) -> bool {
     if TEXT_BASENAMES.contains(&base.as_str()) {
         return true;
     }
-    base.rsplit_once('.').is_some_and(|(_, ext)| TEXT_EXTENSIONS.contains(&ext))
+    base.rsplit_once('.')
+        .is_some_and(|(_, ext)| TEXT_EXTENSIONS.contains(&ext))
 }
 
 fn is_text_content_type(content_type: Option<&str>) -> bool {
@@ -84,7 +144,10 @@ pub async fn run_command(config: Config, args: IndexArgs) -> anyhow::Result<()> 
     let _lock = FileLock::acquire(&config.paths.index_lock())?;
     if args.reset {
         println!("Deleting and recreating the search index database...");
-        IndexDb::reset(&config.paths.index_db()).await?.close().await;
+        IndexDb::reset(&config.paths.index_db())
+            .await?
+            .close()
+            .await;
         println!("Search index database is empty.");
         return Ok(());
     }
@@ -95,9 +158,16 @@ pub async fn run_command(config: Config, args: IndexArgs) -> anyhow::Result<()> 
             .connection(connection_id)
             .await?
             .with_context(|| format!("Connection {connection_id} not found in DB"))?;
-        let endpoint_host = whitelisted_host(&config.search_whitelist_hosts(), connection.id, &connection.endpoint)?;
+        let endpoint_host = whitelisted_host(
+            &config.search_whitelist_hosts(),
+            connection.id,
+            &connection.endpoint,
+        )?;
         let index_db = IndexDb::open(&config.paths.index_db()).await?;
-        let context = S3Factory::new().await.context(&db, connection, args.bucket).await?;
+        let context = S3Factory::new()
+            .await
+            .context(&db, connection, args.bucket)
+            .await?;
         let result = index_bucket(&context, &index_db, &endpoint_host, args.batch_size).await;
         index_db.close().await;
         result
@@ -108,7 +178,11 @@ pub async fn run_command(config: Config, args: IndexArgs) -> anyhow::Result<()> 
 }
 
 /// Refuse to touch S3 unless the connection's endpoint host is allowlisted.
-fn whitelisted_host(whitelist: &HashSet<String>, connection_id: i64, endpoint: &str) -> anyhow::Result<String> {
+fn whitelisted_host(
+    whitelist: &HashSet<String>,
+    connection_id: i64,
+    endpoint: &str,
+) -> anyhow::Result<String> {
     match effective_endpoint_host(Some(endpoint)) {
         None => bail!(
             "Refusing to index: connection {connection_id} has no explicit endpoint set. Set the endpoint URL on \
@@ -121,7 +195,12 @@ fn whitelisted_host(whitelist: &HashSet<String>, connection_id: i64, endpoint: &
     }
 }
 
-pub async fn index_bucket(context: &S3Context, index_db: &IndexDb, endpoint_host: &str, batch_size: i32) -> anyhow::Result<Totals> {
+pub async fn index_bucket(
+    context: &S3Context,
+    index_db: &IndexDb,
+    endpoint_host: &str,
+    batch_size: i32,
+) -> anyhow::Result<Totals> {
     let bucket = context
         .credentials
         .bucket
@@ -133,7 +212,9 @@ pub async fn index_bucket(context: &S3Context, index_db: &IndexDb, endpoint_host
         context.connection.id, context.connection.profile_name
     );
     let indexed_bucket_id = index_db.get_or_create_bucket(endpoint_host, bucket).await?;
-    let run_started_at = index_db.next_run_stamp(indexed_bucket_id, now_secs()).await?;
+    let run_started_at = index_db
+        .next_run_stamp(indexed_bucket_id, now_secs())
+        .await?;
     let start = Instant::now();
     let mut totals = Totals::default();
     let mut continuation_token: Option<String> = None;
@@ -155,7 +236,9 @@ pub async fn index_bucket(context: &S3Context, index_db: &IndexDb, endpoint_host
                 .key()
                 .filter(|k| !k.is_empty())
                 .context("S3 ListObjectsV2 returned a Contents row without a Key")?;
-            let last_modified = item.last_modified().context("S3 ListObjectsV2 returned no LastModified")?;
+            let last_modified = item
+                .last_modified()
+                .context("S3 ListObjectsV2 returned no LastModified")?;
             let size = item.size();
             let (mut needs_body_fetch, mut needs_head_check) = (false, false);
             if !key.ends_with('/') && size != Some(0) {
@@ -183,7 +266,9 @@ pub async fn index_bucket(context: &S3Context, index_db: &IndexDb, endpoint_host
         totals.seen += pending.len() as u64;
 
         let keys: Vec<&str> = pending.iter().map(|p| p.row.key.as_str()).collect();
-        let existing = index_db.last_modified_by_key(indexed_bucket_id, &keys).await?;
+        let existing = index_db
+            .last_modified_by_key(indexed_bucket_id, &keys)
+            .await?;
         for item in &mut pending {
             if (item.needs_body_fetch || item.needs_head_check)
                 && existing.get(&item.row.key) == Some(&item.row.last_modified)
@@ -199,7 +284,14 @@ pub async fn index_bucket(context: &S3Context, index_db: &IndexDb, endpoint_host
             if item.needs_head_check {
                 item.needs_head_check = false;
                 let started = Instant::now();
-                match client.head_object().bucket(bucket).key(key).send().await.s3_context("HeadObject") {
+                match client
+                    .head_object()
+                    .bucket(bucket)
+                    .key(key)
+                    .send()
+                    .await
+                    .s3_context("HeadObject")
+                {
                     Err(e) => {
                         println!("  HEAD failed key={key}: {e:#}");
                         totals.head_check_errors += 1;
@@ -254,7 +346,9 @@ pub async fn index_bucket(context: &S3Context, index_db: &IndexDb, endpoint_host
         }
 
         let rows: Vec<IndexRow> = pending.into_iter().map(|p| p.row).collect();
-        let counts = index_db.upsert_batch(indexed_bucket_id, run_started_at, &rows).await?;
+        let counts = index_db
+            .upsert_batch(indexed_bucket_id, run_started_at, &rows)
+            .await?;
         totals.added += counts.added;
         totals.updated += counts.updated;
         totals.touched += counts.touched;
@@ -272,9 +366,16 @@ pub async fn index_bucket(context: &S3Context, index_db: &IndexDb, endpoint_host
             break;
         }
     }
-    println!("Sweeping stale index rows after {} indexed keys...", totals.seen);
-    totals.removed = index_db.sweep_stale(indexed_bucket_id, run_started_at).await?;
-    index_db.mark_completed(indexed_bucket_id, totals.seen as i64).await?;
+    println!(
+        "Sweeping stale index rows after {} indexed keys...",
+        totals.seen
+    );
+    totals.removed = index_db
+        .sweep_stale(indexed_bucket_id, run_started_at)
+        .await?;
+    index_db
+        .mark_completed(indexed_bucket_id, totals.seen as i64)
+        .await?;
     println!(
         "Done. Indexed {} keys (added={}, updated={}, touched={}, removed={}) in {:.1}s",
         totals.seen,
@@ -286,7 +387,10 @@ pub async fn index_bucket(context: &S3Context, index_db: &IndexDb, endpoint_host
     );
     println!(
         "Content: fetched={}, skipped(unchanged)={}, skipped(non-text)={}, skipped(over-cap)={}",
-        totals.body_fetched, totals.body_skipped_unchanged, totals.body_skipped_non_text, totals.body_skipped_size
+        totals.body_fetched,
+        totals.body_skipped_unchanged,
+        totals.body_skipped_non_text,
+        totals.body_skipped_size
     );
     Ok(totals)
 }
@@ -297,7 +401,14 @@ mod tests {
 
     #[test]
     fn text_detection() {
-        for key in ["a/README", "notes.MD", "x/y/config.yaml", "Dockerfile", ".gitignore", "Cargo.lock"] {
+        for key in [
+            "a/README",
+            "notes.MD",
+            "x/y/config.yaml",
+            "Dockerfile",
+            ".gitignore",
+            "Cargo.lock",
+        ] {
             assert!(has_text_extension(key), "{key}");
         }
         for key in ["photo.jpg", "a/b/noext", "archive.tar.gz", "dir/"] {
@@ -312,10 +423,18 @@ mod tests {
     #[test]
     fn whitelist_is_required() {
         let whitelist = HashSet::from(["minio.local".to_string()]);
-        assert_eq!(whitelisted_host(&whitelist, 1, "https://MINIO.local:9000").unwrap(), "minio.local");
+        assert_eq!(
+            whitelisted_host(&whitelist, 1, "https://MINIO.local:9000").unwrap(),
+            "minio.local"
+        );
         let error = whitelisted_host(&whitelist, 1, "").unwrap_err().to_string();
         assert!(error.contains("has no explicit endpoint set"), "{error}");
-        let error = whitelisted_host(&whitelist, 2, "http://other.host").unwrap_err().to_string();
-        assert!(error.contains("\"other.host\" is not in S3BROWSER_SEARCH_WHITELIST_HOSTS"), "{error}");
+        let error = whitelisted_host(&whitelist, 2, "http://other.host")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("\"other.host\" is not in S3BROWSER_SEARCH_WHITELIST_HOSTS"),
+            "{error}"
+        );
     }
 }

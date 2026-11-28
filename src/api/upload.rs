@@ -30,11 +30,26 @@ const TRACKING_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/upload/{connection_id}/{bucket}/single", post(upload_single))
-        .route("/api/upload/{connection_id}/{bucket}/initiate", post(initiate_upload))
-        .route("/api/upload/{connection_id}/{bucket}/part", post(upload_part))
-        .route("/api/upload/{connection_id}/{bucket}/complete", post(complete_upload))
-        .route("/api/upload/{connection_id}/{bucket}/abort", post(abort_upload))
+        .route(
+            "/api/upload/{connection_id}/{bucket}/single",
+            post(upload_single),
+        )
+        .route(
+            "/api/upload/{connection_id}/{bucket}/initiate",
+            post(initiate_upload),
+        )
+        .route(
+            "/api/upload/{connection_id}/{bucket}/part",
+            post(upload_part),
+        )
+        .route(
+            "/api/upload/{connection_id}/{bucket}/complete",
+            post(complete_upload),
+        )
+        .route(
+            "/api/upload/{connection_id}/{bucket}/abort",
+            post(abort_upload),
+        )
 }
 
 struct Tracked {
@@ -63,7 +78,11 @@ impl UploadTracker {
 
     /// The tracked key and part count.
     fn get(&self, id: &str) -> Option<(String, i64)> {
-        self.uploads.lock().unwrap().get(id).map(|t| (t.key.clone(), t.total_parts))
+        self.uploads
+            .lock()
+            .unwrap()
+            .get(id)
+            .map(|t| (t.key.clone(), t.total_parts))
     }
 
     fn remove(&self, id: &str) {
@@ -120,7 +139,10 @@ fn non_empty(value: &Option<String>) -> Option<&str> {
 
 fn check_body_size(body: &[u8]) -> Result<(), AppError> {
     if body.len() > MAX_BODY {
-        return Err(AppError::status(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large"));
+        return Err(AppError::status(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Request body too large",
+        ));
     }
     Ok(())
 }
@@ -173,7 +195,9 @@ async fn initiate_upload(
     let key = validate_object_key(body.key.as_deref(), "Key is required")?;
     let context = path.context(&state).await?;
     let bucket = context.require_bucket()?;
-    let failed = |cause: &dyn std::fmt::Display| AppError::failed("Failed to initiate multipart upload", cause);
+    let failed = |cause: &dyn std::fmt::Display| {
+        AppError::failed("Failed to initiate multipart upload", cause)
+    };
     let response = context
         .client
         .create_multipart_upload()
@@ -210,21 +234,28 @@ async fn upload_part(
     ApiQuery(query): ApiQuery<PartQuery>,
     ApiBytes(body): ApiBytes,
 ) -> Result<Json<Value>, AppError> {
-    let upload_id =
-        non_empty(&query.upload_id).ok_or_else(|| AppError::bad_request("uploadId query parameter is required"))?;
+    let upload_id = non_empty(&query.upload_id)
+        .ok_or_else(|| AppError::bad_request("uploadId query parameter is required"))?;
     let part_number = query
         .part_number
         .as_deref()
         .filter(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
         .and_then(|p| p.parse::<i32>().ok())
         .filter(|p| *p >= 1)
-        .ok_or_else(|| AppError::bad_request("Valid partNumber query parameter (>= 1) is required"))?;
-    let key = non_empty(&query.key).ok_or_else(|| AppError::bad_request("key query parameter is required"))?;
+        .ok_or_else(|| {
+            AppError::bad_request("Valid partNumber query parameter (>= 1) is required")
+        })?;
+    let key = non_empty(&query.key)
+        .ok_or_else(|| AppError::bad_request("key query parameter is required"))?;
     let context = path.context(&state).await?;
     let bucket = context.require_bucket()?;
     let (tracked_key, total_parts) = state
         .uploads
-        .get(&UploadTracker::tracking_key(context.connection.id, bucket, upload_id))
+        .get(&UploadTracker::tracking_key(
+            context.connection.id,
+            bucket,
+            upload_id,
+        ))
         .ok_or_else(|| AppError::not_found("Upload not found or expired"))?;
     if key != tracked_key {
         return Err(AppError::forbidden("Key does not match the upload"));
@@ -254,7 +285,8 @@ async fn complete_upload(
     ApiPath(path): ApiPath<BucketPath>,
     ApiJson(body): ApiJson<CompleteUploadBody>,
 ) -> Result<Json<Value>, AppError> {
-    let upload_id = non_empty(&body.upload_id).ok_or_else(|| AppError::bad_request("uploadId is required"))?;
+    let upload_id =
+        non_empty(&body.upload_id).ok_or_else(|| AppError::bad_request("uploadId is required"))?;
     let key = non_empty(&body.key).ok_or_else(|| AppError::bad_request("Key is required"))?;
     let mut parts = body
         .parts
@@ -275,7 +307,12 @@ async fn complete_upload(
         .set_parts(Some(
             parts
                 .into_iter()
-                .map(|p| CompletedPart::builder().part_number(p.part_number).e_tag(p.etag).build())
+                .map(|p| {
+                    CompletedPart::builder()
+                        .part_number(p.part_number)
+                        .e_tag(p.etag)
+                        .build()
+                })
                 .collect(),
         ))
         .build();
@@ -304,7 +341,10 @@ async fn complete_upload(
                 ErrorInfo::of(&abort)
             );
         }
-        return Err(AppError::failed("Failed to complete multipart upload", ErrorInfo::of(&e)));
+        return Err(AppError::failed(
+            "Failed to complete multipart upload",
+            ErrorInfo::of(&e),
+        ));
     }
     Ok(Json(json!({ "success": true, "key": tracked_key })))
 }
@@ -314,7 +354,8 @@ async fn abort_upload(
     ApiPath(path): ApiPath<BucketPath>,
     ApiJson(body): ApiJson<AbortUploadBody>,
 ) -> Result<Json<Value>, AppError> {
-    let upload_id = non_empty(&body.upload_id).ok_or_else(|| AppError::bad_request("uploadId is required"))?;
+    let upload_id =
+        non_empty(&body.upload_id).ok_or_else(|| AppError::bad_request("uploadId is required"))?;
     if non_empty(&body.key).is_none() {
         return Err(AppError::bad_request("Key is required"));
     }

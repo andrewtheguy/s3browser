@@ -66,7 +66,10 @@ impl AppError {
 }
 
 fn invalid_request(detail: String) -> AppError {
-    AppError::status(StatusCode::UNPROCESSABLE_ENTITY, format!("Invalid request: {detail}"))
+    AppError::status(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        format!("Invalid request: {detail}"),
+    )
 }
 
 impl From<PathRejection> for AppError {
@@ -107,11 +110,18 @@ impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let (status, body) = match self {
             AppError::Status(status, msg) => (status, json!({ "error": msg })),
-            AppError::Coded { status, message, code } => (status, json!({ "error": message, "code": code })),
+            AppError::Coded {
+                status,
+                message,
+                code,
+            } => (status, json!({ "error": message, "code": code })),
             AppError::Body(status, body) => (status, body),
             AppError::Internal(err) => {
                 error!("internal error: {err:#}");
-                (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "Internal server error" }))
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    json!({ "error": "Internal server error" }),
+                )
             }
         };
         (status, Json(body)).into_response()
@@ -136,19 +146,28 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(body, json!({ "error": "Connection not found" }));
 
-        let (status, body) =
-            response_parts(AppError::coded(StatusCode::FORBIDDEN, "Search disabled", "EndpointNotWhitelisted")).await;
+        let (status, body) = response_parts(AppError::coded(
+            StatusCode::FORBIDDEN,
+            "Search disabled",
+            "EndpointNotWhitelisted",
+        ))
+        .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
-        assert_eq!(body, json!({ "error": "Search disabled", "code": "EndpointNotWhitelisted" }));
+        assert_eq!(
+            body,
+            json!({ "error": "Search disabled", "code": "EndpointNotWhitelisted" })
+        );
     }
 
     #[tokio::test]
     async fn internal_errors_hide_error_chain_from_clients() {
-        let (status, body) = response_parts(AppError::Internal(anyhow::anyhow!("secret leaked"))).await;
+        let (status, body) =
+            response_parts(AppError::Internal(anyhow::anyhow!("secret leaked"))).await;
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body, json!({ "error": "Internal server error" }));
 
-        let (status, body) = response_parts(AppError::failed("Upload part failed", "s3 secret in error")).await;
+        let (status, body) =
+            response_parts(AppError::failed("Upload part failed", "s3 secret in error")).await;
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body, json!({ "error": "Upload part failed" }));
     }

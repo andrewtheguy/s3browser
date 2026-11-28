@@ -12,6 +12,7 @@ use log::info;
 use serde::Deserialize;
 
 use crate::api;
+use crate::assets;
 use crate::cli::BindAddress;
 use crate::config::{Config, SEARCH_WHITELIST_ENV_VAR, TtlOption};
 use crate::db::{Db, IndexDb};
@@ -19,7 +20,6 @@ use crate::error::AppError;
 use crate::lock::FileLock;
 use crate::s3::{S3Context, S3Factory, effective_endpoint_host};
 use crate::session::{self, SessionKeys};
-use crate::assets;
 
 /// JSON bodies are small except batch ZIP tickets (up to 10,000 entries of
 /// two 1 KiB names); uploads check their own 10 MiB limits below this.
@@ -109,7 +109,11 @@ impl BucketPath {
 }
 
 /// S3 access for a saved connection, on `bucket` or its default bucket.
-pub async fn s3_context(state: &AppState, connection_id: i64, bucket: Option<String>) -> Result<S3Context, AppError> {
+pub async fn s3_context(
+    state: &AppState,
+    connection_id: i64,
+    bucket: Option<String>,
+) -> Result<S3Context, AppError> {
     if connection_id <= 0 {
         return Err(AppError::bad_request("Valid connection ID is required"));
     }
@@ -158,7 +162,10 @@ pub fn router(state: AppState) -> Router {
         .method_not_allowed_fallback(method_not_allowed)
         .fallback(assets::static_handler)
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BODY))
-        .layer(middleware::from_fn_with_state(state.clone(), session::api_auth))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            session::api_auth,
+        ))
         .with_state(state)
 }
 
@@ -170,7 +177,9 @@ pub async fn run(config: Config, bind: BindAddress) -> anyhow::Result<()> {
     let state = AppState::new(&config, S3Factory::new().await).await?;
     info!("Database initialized successfully");
     match state.search_whitelist.len() {
-        0 => info!("{SEARCH_WHITELIST_ENV_VAR} is unset or empty: search and indexing are disabled for all connections"),
+        0 => info!(
+            "{SEARCH_WHITELIST_ENV_VAR} is unset or empty: search and indexing are disabled for all connections"
+        ),
         n => info!("{SEARCH_WHITELIST_ENV_VAR}: {n} host(s) whitelisted for search/indexing"),
     }
     let (db, index_db) = (state.db.clone(), state.index_db.clone());
@@ -200,7 +209,10 @@ async fn serve(app: Router, bind: &BindAddress) -> anyhow::Result<()> {
         host => host.to_string(),
     };
     // The bound port, which differs from `port` when that is 0.
-    info!("S3 Browser running at http://{display}:{}", listener.local_addr()?.port());
+    info!(
+        "S3 Browser running at http://{display}:{}",
+        listener.local_addr()?.port()
+    );
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await
@@ -212,7 +224,8 @@ async fn serve_unix(app: Router, path: &std::path::Path) -> anyhow::Result<()> {
     use std::os::unix::fs::{FileTypeExt, PermissionsExt};
     // A socket left by an unclean exit; the server lock means no live server owns it.
     if std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_socket()) {
-        std::fs::remove_file(path).with_context(|| format!("failed to remove stale socket {}", path.display()))?;
+        std::fs::remove_file(path)
+            .with_context(|| format!("failed to remove stale socket {}", path.display()))?;
     }
     let listener = tokio::net::UnixListener::bind(path)
         .with_context(|| format!("failed to bind unix socket {}", path.display()))?;
@@ -220,7 +233,9 @@ async fn serve_unix(app: Router, path: &std::path::Path) -> anyhow::Result<()> {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o666))
         .with_context(|| format!("failed to set permissions on {}", path.display()))?;
     info!("S3 Browser running on unix socket {}", path.display());
-    let result = axum::serve(listener, app).with_graceful_shutdown(shutdown_signal()).await;
+    let result = axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await;
     let _ = std::fs::remove_file(path);
     result.context("server error")
 }

@@ -20,9 +20,14 @@ impl FileLock {
         match file.try_lock() {
             Ok(()) => Ok(Self { _file: file }),
             Err(TryLockError::WouldBlock) => {
-                bail!("Another s3browser process is already running ({})", path.display())
+                bail!(
+                    "Another s3browser process is already running ({})",
+                    path.display()
+                )
             }
-            Err(TryLockError::Error(e)) => Err(e).with_context(|| format!("failed to lock {}", path.display())),
+            Err(TryLockError::Error(e)) => {
+                Err(e).with_context(|| format!("failed to lock {}", path.display()))
+            }
         }
     }
 }

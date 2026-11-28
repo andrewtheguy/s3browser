@@ -2,7 +2,9 @@
 
 use aws_sdk_s3::Client;
 use aws_sdk_s3::primitives::ByteStream;
-use aws_sdk_s3::types::{ChecksumMode, CompletedMultipartUpload, CompletedPart, Delete, ObjectIdentifier};
+use aws_sdk_s3::types::{
+    ChecksumMode, CompletedMultipartUpload, CompletedPart, Delete, ObjectIdentifier,
+};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
@@ -18,8 +20,8 @@ use crate::error::AppError;
 use crate::s3::{ErrorInfo, S3Context, S3ResultExt, detect_vendor};
 use crate::server::{ApiJson, ApiPath, ApiQuery, AppState, BucketPath};
 use crate::validate::{
-    decode_version_token, encode_version_token, epoch_iso, extract_file_name, iso_z, quote, sanitize_folder_path,
-    sanitize_version_id, validate_copy_key, validate_object_key,
+    decode_version_token, encode_version_token, epoch_iso, extract_file_name, iso_z, quote,
+    sanitize_folder_path, sanitize_version_id, validate_copy_key, validate_object_key,
 };
 
 const MAX_BATCH_OPERATIONS: usize = 1000;
@@ -32,17 +34,50 @@ const COPY_PART_SIZE: i64 = 100 * 1024 * 1024;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/objects/{connection_id}/{bucket}", get(list_objects).delete(delete_object))
-        .route("/api/objects/{connection_id}/{bucket}/index-status", get(index_status))
-        .route("/api/objects/{connection_id}/{bucket}/search", get(search_objects))
-        .route("/api/objects/{connection_id}/{bucket}/seed-test-items", post(seed_test_items))
-        .route("/api/objects/{connection_id}/{bucket}/batch-delete", post(batch_delete))
-        .route("/api/objects/{connection_id}/{bucket}/folder", post(create_folder))
-        .route("/api/objects/{connection_id}/{bucket}/copy", post(copy_object))
-        .route("/api/objects/{connection_id}/{bucket}/batch-copy", post(batch_copy))
-        .route("/api/objects/{connection_id}/{bucket}/move", post(move_object))
-        .route("/api/objects/{connection_id}/{bucket}/batch-move", post(batch_move))
-        .route("/api/objects/{connection_id}/{bucket}/metadata", get(object_metadata))
+        .route(
+            "/api/objects/{connection_id}/{bucket}",
+            get(list_objects).delete(delete_object),
+        )
+        .route(
+            "/api/objects/{connection_id}/{bucket}/index-status",
+            get(index_status),
+        )
+        .route(
+            "/api/objects/{connection_id}/{bucket}/search",
+            get(search_objects),
+        )
+        .route(
+            "/api/objects/{connection_id}/{bucket}/seed-test-items",
+            post(seed_test_items),
+        )
+        .route(
+            "/api/objects/{connection_id}/{bucket}/batch-delete",
+            post(batch_delete),
+        )
+        .route(
+            "/api/objects/{connection_id}/{bucket}/folder",
+            post(create_folder),
+        )
+        .route(
+            "/api/objects/{connection_id}/{bucket}/copy",
+            post(copy_object),
+        )
+        .route(
+            "/api/objects/{connection_id}/{bucket}/batch-copy",
+            post(batch_copy),
+        )
+        .route(
+            "/api/objects/{connection_id}/{bucket}/move",
+            post(move_object),
+        )
+        .route(
+            "/api/objects/{connection_id}/{bucket}/batch-move",
+            post(batch_move),
+        )
+        .route(
+            "/api/objects/{connection_id}/{bucket}/metadata",
+            get(object_metadata),
+        )
 }
 
 #[derive(Serialize)]
@@ -194,7 +229,11 @@ async fn list_objects(
             .map_err(|e| {
                 let info = ErrorInfo::of(&e);
                 if !info.is_access_denied() && is_versioning_not_supported(&info) {
-                    AppError::coded(StatusCode::NOT_IMPLEMENTED, "Versioning not supported", "NotImplemented")
+                    AppError::coded(
+                        StatusCode::NOT_IMPLEMENTED,
+                        "Versioning not supported",
+                        "NotImplemented",
+                    )
                 } else {
                     list_failed(info, "list object versions")
                 }
@@ -281,7 +320,10 @@ fn search_host(state: &AppState, context: &S3Context) -> Result<String, AppError
     })
 }
 
-async fn index_status(State(state): State<AppState>, ApiPath(path): ApiPath<BucketPath>) -> Result<Json<Value>, AppError> {
+async fn index_status(
+    State(state): State<AppState>,
+    ApiPath(path): ApiPath<BucketPath>,
+) -> Result<Json<Value>, AppError> {
     let context = path.context(&state).await?;
     let bucket = context.require_bucket()?;
     let host = search_host(&state, &context)?;
@@ -298,8 +340,12 @@ async fn index_status(State(state): State<AppState>, ApiPath(path): ApiPath<Buck
 /// `limit` in 1..=500 (default 100), `offset` >= 0 (default 0); unparseable
 /// values fall back to the defaults.
 fn limit_offset(limit: Option<&str>, offset: Option<&str>) -> (i64, i64) {
-    let limit = limit.and_then(|l| l.trim().parse::<i64>().ok()).unwrap_or(100);
-    let offset = offset.and_then(|o| o.trim().parse::<i64>().ok()).unwrap_or(0);
+    let limit = limit
+        .and_then(|l| l.trim().parse::<i64>().ok())
+        .unwrap_or(100);
+    let offset = offset
+        .and_then(|o| o.trim().parse::<i64>().ok())
+        .unwrap_or(0);
     (if limit > 0 { limit.min(500) } else { 100 }, offset.max(0))
 }
 
@@ -315,7 +361,12 @@ async fn search_objects(
         return Err(AppError::bad_request("Search query is required"));
     }
     let host = search_host(&state, &context)?;
-    let Some(status) = state.index_db.status(&host, bucket).await?.filter(|s| s.last_completed_at.is_some()) else {
+    let Some(status) = state
+        .index_db
+        .status(&host, bucket)
+        .await?
+        .filter(|s| s.last_completed_at.is_some())
+    else {
         return Err(AppError::coded(
             StatusCode::NOT_FOUND,
             format!(
@@ -326,12 +377,21 @@ async fn search_objects(
         ));
     };
     let (limit, offset) = limit_offset(query.limit.as_deref(), query.offset.as_deref());
-    let extension = query.ext.as_deref().unwrap_or_default().trim().trim_start_matches('.');
+    let extension = query
+        .ext
+        .as_deref()
+        .unwrap_or_default()
+        .trim()
+        .trim_start_matches('.');
     let params = SearchParams {
         query: q,
         limit,
         offset,
-        sort: if query.sort.as_deref() == Some("last_modified") { SearchSort::LastModified } else { SearchSort::Key },
+        sort: if query.sort.as_deref() == Some("last_modified") {
+            SearchSort::LastModified
+        } else {
+            SearchSort::Key
+        },
         descending: query.dir.as_deref() == Some("desc"),
         prefix: query.prefix.as_deref().unwrap_or_default(),
         extension,
@@ -393,7 +453,9 @@ async fn seed_test_items(
         .try_collect::<Vec<_>>()
         .await
         .s3_context("PutObject")?;
-    Ok(Json(json!({ "created": TEST_SEED_COUNT, "prefix": prefix })))
+    Ok(Json(
+        json!({ "created": TEST_SEED_COUNT, "prefix": prefix }),
+    ))
 }
 
 async fn delete_object(
@@ -438,7 +500,11 @@ async fn batch_delete(
             if key.is_empty() || (key.ends_with('/') && version_id.is_none()) {
                 return None;
             }
-            ObjectIdentifier::builder().key(key).set_version_id(version_id).build().ok()
+            ObjectIdentifier::builder()
+                .key(key)
+                .set_version_id(version_id)
+                .build()
+                .ok()
         })
         .collect();
     if objects.is_empty() {
@@ -468,7 +534,11 @@ async fn batch_delete(
         .filter_map(|item| {
             let key = item.key().filter(|k| !k.is_empty())?;
             let mut out = json!({ "key": key });
-            if let Some(version) = item.version_id().or(item.delete_marker_version_id()).filter(|v| !v.is_empty()) {
+            if let Some(version) = item
+                .version_id()
+                .or(item.delete_marker_version_id())
+                .filter(|v| !v.is_empty())
+            {
                 out["versionId"] = json!(version);
             }
             Some(out)
@@ -558,14 +628,23 @@ async fn copy_multipart(
                 .copy_part_result()
                 .and_then(|r| r.e_tag())
                 .ok_or_else(|| anyhow::anyhow!("Failed to copy part {part_number}"))?;
-            parts.push(CompletedPart::builder().e_tag(etag).part_number(part_number as i32).build());
+            parts.push(
+                CompletedPart::builder()
+                    .e_tag(etag)
+                    .part_number(part_number as i32)
+                    .build(),
+            );
         }
         client
             .complete_multipart_upload()
             .bucket(bucket)
             .key(destination_key)
             .upload_id(&upload_id)
-            .multipart_upload(CompletedMultipartUpload::builder().set_parts(Some(parts)).build())
+            .multipart_upload(
+                CompletedMultipartUpload::builder()
+                    .set_parts(Some(parts))
+                    .build(),
+            )
             .send()
             .await
             .s3_context("CompleteMultipartUpload")?;
@@ -588,7 +667,13 @@ async fn copy_multipart(
 }
 
 /// CopyObject, or a multipart copy above its 5 GiB limit.
-async fn copy(client: &Client, bucket: &str, source_key: &str, destination_key: &str, version_id: Option<&str>) -> anyhow::Result<()> {
+async fn copy(
+    client: &Client,
+    bucket: &str,
+    source_key: &str,
+    destination_key: &str,
+    version_id: Option<&str>,
+) -> anyhow::Result<()> {
     let head = client
         .head_object()
         .bucket(bucket)
@@ -599,7 +684,16 @@ async fn copy(client: &Client, bucket: &str, source_key: &str, destination_key: 
         .s3_context("HeadObject")?;
     let size = head.content_length().unwrap_or(0);
     if size > MULTIPART_COPY_THRESHOLD {
-        return copy_multipart(client, bucket, source_key, destination_key, size, version_id, &head).await;
+        return copy_multipart(
+            client,
+            bucket,
+            source_key,
+            destination_key,
+            size,
+            version_id,
+            &head,
+        )
+        .await;
     }
     client
         .copy_object()
@@ -612,7 +706,12 @@ async fn copy(client: &Client, bucket: &str, source_key: &str, destination_key: 
     Ok(())
 }
 
-async fn delete(client: &Client, bucket: &str, key: &str, version_id: Option<&str>) -> anyhow::Result<()> {
+async fn delete(
+    client: &Client,
+    bucket: &str,
+    key: &str,
+    version_id: Option<&str>,
+) -> anyhow::Result<()> {
     client
         .delete_object()
         .bucket(bucket)
@@ -629,17 +728,24 @@ fn validate_copy_request(body: &CopyRequest) -> Result<(&str, &str), AppError> {
         body.source_key.as_deref().filter(|k| !k.is_empty()),
         body.destination_key.as_deref().filter(|k| !k.is_empty()),
     ) else {
-        return Err(AppError::bad_request("sourceKey and destinationKey are required"));
+        return Err(AppError::bad_request(
+            "sourceKey and destinationKey are required",
+        ));
     };
     validate_copy_key(source, "sourceKey")?;
     validate_copy_key(destination, "destinationKey")?;
     if source == destination {
-        return Err(AppError::bad_request("Source and destination keys cannot be the same"));
+        return Err(AppError::bad_request(
+            "Source and destination keys cannot be the same",
+        ));
     }
     Ok((source, destination))
 }
 
-fn validate_batch(operations: Option<Vec<CopyOperation>>, verb: &str) -> Result<Vec<CopyOperation>, AppError> {
+fn validate_batch(
+    operations: Option<Vec<CopyOperation>>,
+    verb: &str,
+) -> Result<Vec<CopyOperation>, AppError> {
     let operations = operations
         .filter(|o| !o.is_empty())
         .ok_or_else(|| AppError::bad_request("Operations must be a non-empty array"))?;
@@ -650,7 +756,9 @@ fn validate_batch(operations: Option<Vec<CopyOperation>>, verb: &str) -> Result<
     }
     for operation in &operations {
         if operation.source_key.is_empty() || operation.destination_key.is_empty() {
-            return Err(AppError::bad_request("Each operation must have sourceKey and destinationKey"));
+            return Err(AppError::bad_request(
+                "Each operation must have sourceKey and destinationKey",
+            ));
         }
         if operation.source_key == operation.destination_key {
             return Err(AppError::bad_request(format!(
@@ -658,7 +766,10 @@ fn validate_batch(operations: Option<Vec<CopyOperation>>, verb: &str) -> Result<
                 operation.source_key
             )));
         }
-        validate_copy_key(&operation.source_key, &format!("sourceKey \"{}\"", operation.source_key))?;
+        validate_copy_key(
+            &operation.source_key,
+            &format!("sourceKey \"{}\"", operation.source_key),
+        )?;
         validate_copy_key(
             &operation.destination_key,
             &format!("destinationKey \"{}\"", operation.destination_key),
@@ -682,7 +793,14 @@ async fn copy_object(
     let (source, destination) = validate_copy_request(&body)?;
     let context = path.context(&state).await?;
     let version_id = sanitize_version_id(body.version_id.as_deref());
-    copy(&context.client, context.require_bucket()?, source, destination, version_id.as_deref()).await?;
+    copy(
+        &context.client,
+        context.require_bucket()?,
+        source,
+        destination,
+        version_id.as_deref(),
+    )
+    .await?;
     Ok(Json(json!({ "success": true })))
 }
 
@@ -698,7 +816,15 @@ async fn batch_copy(
     let (mut successful, mut errors) = (Vec::new(), Vec::new());
     for operation in &operations {
         let version_id = sanitize_version_id(operation.version_id.as_deref());
-        match copy(&context.client, bucket, &operation.source_key, &operation.destination_key, version_id.as_deref()).await {
+        match copy(
+            &context.client,
+            bucket,
+            &operation.source_key,
+            &operation.destination_key,
+            version_id.as_deref(),
+        )
+        .await
+        {
             Ok(()) => successful.push(operation.source_key.clone()),
             Err(e) => errors.push(json!({
                 "sourceKey": operation.source_key,
@@ -720,7 +846,14 @@ async fn move_object(
     let context = path.context(&state).await?;
     let bucket = context.require_bucket()?;
     let version_id = sanitize_version_id(body.version_id.as_deref());
-    copy(&context.client, bucket, source, destination, version_id.as_deref()).await?;
+    copy(
+        &context.client,
+        bucket,
+        source,
+        destination,
+        version_id.as_deref(),
+    )
+    .await?;
     if let Err(e) = delete(&context.client, bucket, source, version_id.as_deref()).await {
         return Err(AppError::Body(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -748,7 +881,15 @@ async fn batch_move(
     for operation in &operations {
         let version_id = sanitize_version_id(operation.version_id.as_deref());
         let version_id = version_id.as_deref();
-        if let Err(e) = copy(&context.client, bucket, &operation.source_key, &operation.destination_key, version_id).await {
+        if let Err(e) = copy(
+            &context.client,
+            bucket,
+            &operation.source_key,
+            &operation.destination_key,
+            version_id,
+        )
+        .await
+        {
             errors.push(json!({
                 "sourceKey": operation.source_key,
                 "message": failure_message(&e, "Copy failed", &operation.source_key),
@@ -827,18 +968,45 @@ mod tests {
 
     #[test]
     fn versioning_not_supported() {
-        assert!(is_versioning_not_supported(&ErrorInfo::for_tests(Some("NotImplemented"), Some(400), "boom")));
-        assert!(is_versioning_not_supported(&ErrorInfo::for_tests(Some("InternalError"), Some(501), "boom")));
-        for message in ["NotImplemented operation", "notimplemented", "NOTIMPLEMENTED", "Not Implemented", "NOT IMPLEMENTED"] {
-            assert!(is_versioning_not_supported(&ErrorInfo::for_tests(None, None, message)), "{message}");
+        assert!(is_versioning_not_supported(&ErrorInfo::for_tests(
+            Some("NotImplemented"),
+            Some(400),
+            "boom"
+        )));
+        assert!(is_versioning_not_supported(&ErrorInfo::for_tests(
+            Some("InternalError"),
+            Some(501),
+            "boom"
+        )));
+        for message in [
+            "NotImplemented operation",
+            "notimplemented",
+            "NOTIMPLEMENTED",
+            "Not Implemented",
+            "NOT IMPLEMENTED",
+        ] {
+            assert!(
+                is_versioning_not_supported(&ErrorInfo::for_tests(None, None, message)),
+                "{message}"
+            );
         }
-        assert!(!is_versioning_not_supported(&ErrorInfo::for_tests(Some("AccessDenied"), Some(403), "boom")));
+        assert!(!is_versioning_not_supported(&ErrorInfo::for_tests(
+            Some("AccessDenied"),
+            Some(403),
+            "boom"
+        )));
     }
 
     #[test]
     fn copy_source_encoding() {
-        assert_eq!(copy_source("b", "a dir/報.txt", None), "b/a%20dir/%E5%A0%B1.txt");
-        assert_eq!(copy_source("b", "k", Some("v/1+2")), "b/k?versionId=v%2F1%2B2");
+        assert_eq!(
+            copy_source("b", "a dir/報.txt", None),
+            "b/a%20dir/%E5%A0%B1.txt"
+        );
+        assert_eq!(
+            copy_source("b", "k", Some("v/1+2")),
+            "b/k?versionId=v%2F1%2B2"
+        );
     }
 
     #[test]

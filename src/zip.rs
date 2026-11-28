@@ -112,7 +112,10 @@ impl ZipWriter {
 
     /// Finish the open entry: the compressor's tail plus the data descriptor.
     pub fn end_entry(&mut self) -> Vec<u8> {
-        let mut entry = self.current.take().expect("end_entry without an open entry");
+        let mut entry = self
+            .current
+            .take()
+            .expect("end_entry without an open entry");
         let mut out = deflate(&mut entry.compress, &[], FlushCompress::Finish);
         entry.compressed += out.len() as u64;
         let crc = entry.crc.finalize();
@@ -224,7 +227,9 @@ fn dos_date_time(unix_secs: i64) -> (u16, u16) {
     let days = secs.div_euclid(86_400);
     let time_of_day = secs.rem_euclid(86_400);
     let (year, month, day) = civil_from_days(days);
-    let time = ((time_of_day / 3600) << 11) | (((time_of_day % 3600) / 60) << 5) | ((time_of_day % 60) / 2);
+    let time = ((time_of_day / 3600) << 11)
+        | (((time_of_day % 3600) / 60) << 5)
+        | ((time_of_day % 60) / 2);
     let date = ((year - 1980) << 9) | (month << 5) | day;
     (time as u16, date as u16)
 }
@@ -275,7 +280,9 @@ mod tests {
 
     #[test]
     fn writes_a_readable_archive_in_pieces() {
-        let big: Vec<u8> = (0..300_000u32).flat_map(|i| (i % 251).to_le_bytes()).collect();
+        let big: Vec<u8> = (0..300_000u32)
+            .flat_map(|i| (i % 251).to_le_bytes())
+            .collect();
         let mut zip = ZipWriter::new();
         let mut out = zip.begin_entry("folder/報告.txt", 1_700_000_000);
         for chunk in big.chunks(65_536) {
@@ -291,7 +298,10 @@ mod tests {
         assert_eq!(entries[0].0, "folder/報告.txt");
         assert_eq!(entries[0].1, big);
         assert_eq!(entries[0].2, Some(0o100_600));
-        assert_eq!((entries[1].0.as_str(), entries[1].1.len()), ("empty.txt", 0));
+        assert_eq!(
+            (entries[1].0.as_str(), entries[1].1.len()),
+            ("empty.txt", 0)
+        );
     }
 
     #[test]
@@ -304,7 +314,10 @@ mod tests {
         // 2023-11-14T22:13:20Z
         let (time, date) = dos_date_time(1_700_000_000);
         assert_eq!((date >> 9, (date >> 5) & 0xF, date & 0x1F), (43, 11, 14));
-        assert_eq!((time >> 11, (time >> 5) & 0x3F, (time & 0x1F) * 2), (22, 13, 20));
+        assert_eq!(
+            (time >> 11, (time >> 5) & 0x3F, (time & 0x1F) * 2),
+            (22, 13, 20)
+        );
         assert_eq!(dos_date_time(0), (0, 1 << 5 | 1));
         assert_eq!(civil_from_days(-1), (1969, 12, 31));
         assert_eq!(civil_from_days(11_016), (2000, 2, 29));

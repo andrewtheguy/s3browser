@@ -55,12 +55,18 @@ impl Config {
         let file = match std::fs::read_to_string(&config_path) {
             Ok(text) => Some(text),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e).with_context(|| format!("failed to read {}", config_path.display())),
+            Err(e) => {
+                return Err(e).with_context(|| format!("failed to read {}", config_path.display()));
+            }
         };
         Self::resolve(paths, file.as_deref(), |key| std::env::var(key).ok())
     }
 
-    pub(crate) fn resolve(paths: AppPaths, file: Option<&str>, env: impl Fn(&str) -> Option<String>) -> anyhow::Result<Self> {
+    pub(crate) fn resolve(
+        paths: AppPaths,
+        file: Option<&str>,
+        env: impl Fn(&str) -> Option<String>,
+    ) -> anyhow::Result<Self> {
         let file_values = match file {
             Some(text) => parse_config_file(text, &paths.config())?,
             None => HashMap::new(),
@@ -128,10 +134,17 @@ impl Config {
     /// The presigned URL lifetimes offered in the UI. Invalid entries are
     /// dropped with a warning; duplicates are a startup error.
     pub fn presigned_url_ttl_options(&self) -> anyhow::Result<Vec<TtlOption>> {
-        let raw = self.value(PRESIGNED_URL_TTLS_ENV_VAR).map(str::trim).filter(|v| !v.is_empty());
+        let raw = self
+            .value(PRESIGNED_URL_TTLS_ENV_VAR)
+            .map(str::trim)
+            .filter(|v| !v.is_empty());
         let (options, duplicates) = parse_ttls(raw.unwrap_or(DEFAULT_PRESIGNED_URL_TTLS));
         if !duplicates.is_empty() {
-            let noun = if duplicates.len() == 1 { "entry" } else { "entries" };
+            let noun = if duplicates.len() == 1 {
+                "entry"
+            } else {
+                "entries"
+            };
             let list = duplicates.into_iter().collect::<Vec<_>>().join(", ");
             bail!("{PRESIGNED_URL_TTLS_ENV_VAR} contains duplicate {noun}: {list}");
         }
@@ -159,7 +172,8 @@ impl Config {
 }
 
 fn parse_config_file(text: &str, path: &Path) -> anyhow::Result<HashMap<String, String>> {
-    let table: toml::Table = toml::from_str(text).with_context(|| format!("Failed to parse {}", path.display()))?;
+    let table: toml::Table =
+        toml::from_str(text).with_context(|| format!("Failed to parse {}", path.display()))?;
     let mut values = HashMap::new();
     for (key, value) in table {
         if !CONFIG_FILE_KEYS.contains(&key.as_str()) {
@@ -222,7 +236,9 @@ fn parse_ttl_entry(entry: &str) -> Option<TtlOption> {
         return None;
     }
     // An unparseable run of digits overflowed u64, so it exceeds the cap too.
-    let ttl = value.and_then(|v| v.checked_mul(seconds_per_unit)).filter(|ttl| *ttl <= MAX_TTL_SECONDS);
+    let ttl = value
+        .and_then(|v| v.checked_mul(seconds_per_unit))
+        .filter(|ttl| *ttl <= MAX_TTL_SECONDS);
     let (Some(value), Some(ttl)) = (value, ttl) else {
         warn!("presignedUrls: ignoring TTL \"{trimmed}\" exceeds AWS SigV4 maximum of 7 days");
         return None;
@@ -254,8 +270,13 @@ mod tests {
     use super::*;
 
     fn config_with(file: Option<&str>, env: &[(&str, &str)]) -> anyhow::Result<Config> {
-        let env: HashMap<String, String> = env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-        Config::resolve(AppPaths::new("/nonexistent/.s3browser"), file, |key| env.get(key).cloned())
+        let env: HashMap<String, String> = env
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        Config::resolve(AppPaths::new("/nonexistent/.s3browser"), file, |key| {
+            env.get(key).cloned()
+        })
     }
 
     fn labels(options: &[TtlOption]) -> Vec<(&str, u64, &str)> {
@@ -273,10 +294,18 @@ mod tests {
             [("1h", 3600, "1 hour"), ("1d", 86400, "1 day")]
         );
 
-        let config = config_with(None, &[(PRESIGNED_URL_TTLS_ENV_VAR, " 6h, 2d,1w ,8d, 1d2h, 0h, x, ")]).unwrap();
+        let config = config_with(
+            None,
+            &[(PRESIGNED_URL_TTLS_ENV_VAR, " 6h, 2d,1w ,8d, 1d2h, 0h, x, ")],
+        )
+        .unwrap();
         assert_eq!(
             labels(&config.presigned_url_ttl_options().unwrap()),
-            [("6h", 21600, "6 hours"), ("2d", 172800, "2 days"), ("1w", 604800, "1 week")]
+            [
+                ("6h", 21600, "6 hours"),
+                ("2d", 172800, "2 days"),
+                ("1w", 604800, "1 week")
+            ]
         );
     }
 
@@ -287,9 +316,16 @@ mod tests {
 
         let config = config_with(None, &[(PRESIGNED_URL_TTLS_ENV_VAR, "1h,1h,1d,1d,2d")]).unwrap();
         let error = config.presigned_url_ttl_options().unwrap_err().to_string();
-        assert_eq!(error, "S3BROWSER_PRESIGNED_URL_TTLS contains duplicate entries: 1d, 1h");
+        assert_eq!(
+            error,
+            "S3BROWSER_PRESIGNED_URL_TTLS contains duplicate entries: 1d, 1h"
+        );
 
-        let config = config_with(None, &[(PRESIGNED_URL_TTLS_ENV_VAR, "99999999999999999999999h")]).unwrap();
+        let config = config_with(
+            None,
+            &[(PRESIGNED_URL_TTLS_ENV_VAR, "99999999999999999999999h")],
+        )
+        .unwrap();
         assert_eq!(config.presigned_url_ttl_options().unwrap().len(), 2);
     }
 
@@ -312,7 +348,10 @@ mod tests {
 
     #[test]
     fn config_file_values_must_be_strings() {
-        let error = config_with(Some("S3BROWSER_PRESIGNED_URL_TTLS = 1"), &[]).err().unwrap().to_string();
+        let error = config_with(Some("S3BROWSER_PRESIGNED_URL_TTLS = 1"), &[])
+            .err()
+            .unwrap()
+            .to_string();
         assert!(error.contains("must be a string"), "{error}");
         assert!(config_with(Some("not = [valid"), &[]).is_err());
     }
@@ -347,6 +386,10 @@ mod tests {
         let config = config_with(None, &[(SEED_TEST_ITEMS_ENV_VAR, "1")]).unwrap();
         assert!(config.seed_test_items);
         assert!(config.search_whitelist_hosts().is_empty());
-        assert!(!config_with(None, &[(SEED_TEST_ITEMS_ENV_VAR, "yes")]).unwrap().seed_test_items);
+        assert!(
+            !config_with(None, &[(SEED_TEST_ITEMS_ENV_VAR, "yes")])
+                .unwrap()
+                .seed_test_items
+        );
     }
 }

@@ -79,7 +79,10 @@ fn build_frontend(root: &Path, output: &Path) -> Result<()> {
         .current_dir(&frontend_dir)
         .status()
         .context("failed to run `bun install` for the frontend — install Bun: https://bun.sh")?;
-    ensure!(status.success(), "`bun install --frozen-lockfile` for the frontend failed");
+    ensure!(
+        status.success(),
+        "`bun install --frozen-lockfile` for the frontend failed"
+    );
     let status = Command::new("bun")
         .args(["run", "build"])
         .current_dir(&frontend_dir)

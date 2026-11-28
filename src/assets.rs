@@ -15,7 +15,8 @@ struct StaticAssets;
 /// are SPA routes that embed object keys, like
 /// `connection/2/preview/bucket/path/foo.json`.
 fn is_static_asset_path(path: &str) -> bool {
-    path.starts_with("assets/") || (!path.contains('/') && std::path::Path::new(path).extension().is_some())
+    path.starts_with("assets/")
+        || (!path.contains('/') && std::path::Path::new(path).extension().is_some())
 }
 
 pub async fn static_handler(uri: Uri) -> Response {
@@ -54,7 +55,10 @@ mod tests {
     async fn serves_the_embedded_bundle() {
         let index = static_handler(Uri::from_static("/connection/2/browse/b/")).await;
         assert_eq!(index.status(), StatusCode::OK);
-        assert_eq!(index.headers()[header::CONTENT_TYPE], "text/html; charset=utf-8");
+        assert_eq!(
+            index.headers()[header::CONTENT_TYPE],
+            "text/html; charset=utf-8"
+        );
         let missing = static_handler(Uri::from_static("/assets/missing.js")).await;
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     }

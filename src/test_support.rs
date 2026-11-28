@@ -32,7 +32,8 @@ impl TestApp {
             (LOGIN_PASSWORD_ENV_VAR, PASSWORD.to_string()),
             (ENCRYPTION_KEY_ENV_VAR, "e".repeat(32)),
         ]);
-        let config = Config::resolve(AppPaths::new(dir.path()), None, |key| env.get(key).cloned()).unwrap();
+        let config =
+            Config::resolve(AppPaths::new(dir.path()), None, |key| env.get(key).cloned()).unwrap();
         let state = AppState::new(&config, offline_factory()).await.unwrap();
         Self {
             router: router(state.clone()),
@@ -42,10 +43,19 @@ impl TestApp {
     }
 
     pub fn cookie(&self) -> String {
-        format!("{AUTH_COOKIE_NAME}={}", self.state.sessions.create_token(now_secs()))
+        format!(
+            "{AUTH_COOKIE_NAME}={}",
+            self.state.sessions.create_token(now_secs())
+        )
     }
 
-    pub async fn raw(&self, method: Method, path: &str, body: Option<Value>, cookie: Option<&str>) -> Response {
+    pub async fn raw(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+        cookie: Option<&str>,
+    ) -> Response {
         let mut request = Request::builder().method(method).uri(path);
         if let Some(cookie) = cookie {
             request = request.header(header::COOKIE, cookie);
@@ -59,11 +69,21 @@ impl TestApp {
         self.router.clone().oneshot(request.unwrap()).await.unwrap()
     }
 
-    pub async fn request(&self, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+    pub async fn request(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
         parts(self.raw(method, path, body, None).await).await
     }
 
-    pub async fn authed(&self, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+    pub async fn authed(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
         parts(self.raw(method, path, body, Some(&self.cookie())).await).await
     }
 

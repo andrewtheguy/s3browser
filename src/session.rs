@@ -69,13 +69,17 @@ impl SessionKeys {
     }
 
     fn sign(&self, signing_input: &str) -> String {
-        let mut mac = Hmac::<Sha256>::new_from_slice(self.signing_key.as_bytes()).expect("HMAC accepts any key length");
+        let mut mac = Hmac::<Sha256>::new_from_slice(self.signing_key.as_bytes())
+            .expect("HMAC accepts any key length");
         mac.update(signing_input.as_bytes());
         base64url(&mac.finalize().into_bytes())
     }
 
     pub fn create_token(&self, now: i64) -> String {
-        let payload = format!(r#"{{"iat":{now},"exp":{}}}"#, now + TOKEN_EXPIRATION_SECONDS);
+        let payload = format!(
+            r#"{{"iat":{now},"exp":{}}}"#,
+            now + TOKEN_EXPIRATION_SECONDS
+        );
         let signing_input = format!("{JWT_HEADER_B64}.{}", base64url(payload.as_bytes()));
         let signature = self.sign(&signing_input);
         format!("{signing_input}.{signature}")
@@ -96,7 +100,10 @@ impl SessionKeys {
         {
             return false;
         }
-        if !ct_eq(signature, &self.sign(&format!("{header_b64}.{payload_b64}"))) {
+        if !ct_eq(
+            signature,
+            &self.sign(&format!("{header_b64}.{payload_b64}")),
+        ) {
             return false;
         }
         let Some(payload) = decode_json(payload_b64) else {
@@ -128,14 +135,21 @@ pub fn request_is_https(headers: &HeaderMap) -> bool {
     headers
         .get("x-forwarded-proto")
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|proto| proto.split(',').next().is_some_and(|p| p.trim().eq_ignore_ascii_case("https")))
+        .is_some_and(|proto| {
+            proto
+                .split(',')
+                .next()
+                .is_some_and(|p| p.trim().eq_ignore_ascii_case("https"))
+        })
 }
 
 /// A browser-session cookie (no Max-Age): the token inside expires on its own.
 pub fn session_cookie(token: &str, secure: bool) -> HeaderValue {
     let secure = if secure { "; Secure" } else { "" };
-    HeaderValue::from_str(&format!("{AUTH_COOKIE_NAME}={token}; HttpOnly; Path=/; SameSite=lax{secure}"))
-        .expect("token is base64url and dots")
+    HeaderValue::from_str(&format!(
+        "{AUTH_COOKIE_NAME}={token}; HttpOnly; Path=/; SameSite=lax{secure}"
+    ))
+    .expect("token is base64url and dots")
 }
 
 pub fn clear_cookie() -> HeaderValue {
@@ -145,7 +159,8 @@ pub fn clear_cookie() -> HeaderValue {
 }
 
 pub fn is_authenticated(state: &AppState, headers: &HeaderMap) -> bool {
-    cookie_value(headers, AUTH_COOKIE_NAME).is_some_and(|token| state.sessions.verify_token(token, now_secs()))
+    cookie_value(headers, AUTH_COOKIE_NAME)
+        .is_some_and(|token| state.sessions.verify_token(token, now_secs()))
 }
 
 /// Protected `/api/*` requests need a valid session cookie (else 401 and the
@@ -156,8 +171,15 @@ pub async fn api_auth(State(state): State<AppState>, req: Request, next: Next) -
         return next.run(req).await;
     }
     if !is_authenticated(&state, req.headers()) {
-        let mut response = AppError::coded(StatusCode::UNAUTHORIZED, "Not authenticated", "NotAuthenticated").into_response();
-        response.headers_mut().append(header::SET_COOKIE, clear_cookie());
+        let mut response = AppError::coded(
+            StatusCode::UNAUTHORIZED,
+            "Not authenticated",
+            "NotAuthenticated",
+        )
+        .into_response();
+        response
+            .headers_mut()
+            .append(header::SET_COOKIE, clear_cookie());
         return response;
     }
     let secure = request_is_https(req.headers());
@@ -183,7 +205,10 @@ mod tests {
         assert!(keys.verify_token(token, 1_700_000_000));
         assert!(keys.verify_token(token, 1_700_014_399));
         assert!(!keys.verify_token(token, 1_700_014_400), "expired");
-        assert!(!keys.verify_token(token, 1_699_999_969), "issued in the future beyond skew");
+        assert!(
+            !keys.verify_token(token, 1_699_999_969),
+            "issued in the future beyond skew"
+        );
     }
 
     #[test]
@@ -207,7 +232,10 @@ mod tests {
     #[test]
     fn cookie_helpers() {
         let mut headers = HeaderMap::new();
-        headers.insert(header::COOKIE, "a=b; s3browser_auth_token=tok.en".parse().unwrap());
+        headers.insert(
+            header::COOKIE,
+            "a=b; s3browser_auth_token=tok.en".parse().unwrap(),
+        );
         assert_eq!(cookie_value(&headers, AUTH_COOKIE_NAME), Some("tok.en"));
         assert!(!request_is_https(&headers));
         headers.insert("x-forwarded-proto", "HTTPS".parse().unwrap());
