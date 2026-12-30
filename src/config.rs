@@ -1,7 +1,7 @@
 //! Settings. Each `S3BROWSER_*` setting is read from the environment (a `.env`
-//! in the working directory is loaded first) and falls back to
-//! `~/.s3browser/config.toml`. Secrets also fall back to files in that
-//! directory; the encryption key never comes from config.toml.
+//! in the working directory is loaded first) and falls back to config.toml in
+//! the config directory (`src/paths.rs`). Secrets also fall back to files in
+//! that directory; the encryption key never comes from config.toml.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -177,11 +177,11 @@ fn parse_config_file(text: &str, path: &Path) -> anyhow::Result<HashMap<String, 
     let mut values = HashMap::new();
     for (key, value) in table {
         if !CONFIG_FILE_KEYS.contains(&key.as_str()) {
-            warn!("config.toml: ignoring unknown key \"{key}\"");
+            warn!("{}: ignoring unknown key \"{key}\"", path.display());
             continue;
         }
         let toml::Value::String(value) = value else {
-            bail!("config.toml: key \"{key}\" must be a string");
+            bail!("{}: key \"{key}\" must be a string", path.display());
         };
         values.insert(key, value);
     }
@@ -352,7 +352,10 @@ mod tests {
             .err()
             .unwrap()
             .to_string();
-        assert!(error.contains("must be a string"), "{error}");
+        assert_eq!(
+            error,
+            "/nonexistent/.s3browser/config.toml: key \"S3BROWSER_PRESIGNED_URL_TTLS\" must be a string"
+        );
         assert!(config_with(Some("not = [valid"), &[]).is_err());
     }
 

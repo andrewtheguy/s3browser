@@ -1,6 +1,6 @@
 # Search
 
-Local substring search over indexed S3 object keys and small text-object contents. Search runs against a SQLite index in `~/.s3browser/s3browser-index.db`, not directly against S3. The index is populated by a CLI command and only reflects bucket state as of its last completed run.
+Local substring search over indexed S3 object keys and small text-object contents. Search runs against a SQLite index in `~/.s3browser/s3browser-index.db` (`/opt/s3browser/var/s3browser-index.db` in the Docker image), not directly against S3. The index is populated by a CLI command and only reflects bucket state as of its last completed run.
 
 ## Endpoint host allowlist
 
