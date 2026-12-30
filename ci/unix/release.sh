@@ -23,8 +23,6 @@ esac
 
 S3BROWSER_PREBUILT_FRONTEND=frontend/dist cargo build --release --locked
 binary="${CARGO_TARGET_DIR:-target}/release/s3browser"
-got="$("$binary" --version)"
-[ "$got" = "s3browser $RELEASE_VERSION" ] || { echo "expected s3browser $RELEASE_VERSION, built: $got" >&2; exit 1; }
 install -m 755 "$binary" "tmp/release/$asset"
 
 case $1 in

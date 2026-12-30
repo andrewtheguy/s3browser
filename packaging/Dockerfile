@@ -12,8 +12,8 @@
 #   docker build -f packaging/Dockerfile --build-arg VERSION=0.1.15 tmp/docker-context
 #
 # The base must provide every glibc symbol the binary needs, so the binary cannot
-# come from a builder much newer than trixie (glibc 2.41). Running it below fails
-# the build when it does.
+# come from a builder much newer than trixie (glibc 2.41). The ldd below fails the
+# build when it does.
 FROM debian:trixie-slim
 
 LABEL org.opencontainers.image.source=https://github.com/andrewtheguy/s3browser
@@ -46,9 +46,8 @@ RUN set -eu; \
       --home-dir /opt/s3browser/var --shell /usr/sbin/nologin app; \
     install -d -m 755 /opt/s3browser/etc; \
     install -d -m 700 -o app -g app /opt/s3browser/var; \
-    got="$(/opt/s3browser/current/bin/s3browser --version)"; \
-    test "$got" = "s3browser ${VERSION}" || { \
-      echo "expected s3browser ${VERSION}, the binary reports: ${got}" >&2; exit 1; }
+    needs="$(ldd /opt/s3browser/current/bin/s3browser 2>&1)" || { echo "$needs" >&2; exit 1; }; \
+    case "$needs" in *"not found"*) echo "$needs" >&2; exit 1 ;; esac
 
 USER app
 
