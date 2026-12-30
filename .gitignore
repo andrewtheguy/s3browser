@@ -19,3 +19,6 @@ frontend/dist/
 *.sw?
 
 .claude/settings.local.json
+
+# Personal Claude instructions
+CLAUDE.local.md
