@@ -54,7 +54,7 @@ After a frontend change, rerun `cargo run` (or `cargo build`) before checking it
 ## Conventions
 
 - The package version lives only in `Cargo.toml`; `frontend/package.json` has no version field. Bump it before a release, which refuses an existing tag.
-- A release is made by the `Release (Manual)` workflow or, when GitHub Actions is down or has no runner, by `./scripts/publish-release.sh`, which builds the same assets and image on our own machines and publishes them (`--no-publish` only builds). What each target builds is in `.github/workflows/build.yml` for the one and `ci/unix/release.sh` for the other: change the two together.
+- A release is made by the `Release (Manual)` workflow or, when GitHub Actions is down or has no runner, by `./scripts/publish-release.sh`, which builds the same assets and image on our own machines and publishes them (`--build-only` only builds). What each target builds is in `.github/workflows/build.yml` for the one and `ci/unix/release.sh` for the other: change the two together.
 - Use the shared scripts of the sibling repo `../devtools` instead of writing one here, through thin wrappers that hold no logic (`ci/unix/remote.sh`, `scripts/publish-release.sh`), with this repo's values in `.devtools.conf`. Fix or extend a shared script there, not here: other repos use it too.
 - Error handling: `anyhow` for application errors (main, indexer, S3 helpers), `thiserror` for the typed API error (`AppError` in `src/error.rs`), which always renders `{"error": "...", "code"?: "..."}`; internal/upstream errors return a generic message to clients and log the chain.
 - The API contract (routes, JSON shapes, the `s3browser_auth_token` cookie) is what `frontend/src/services/api/` expects; change both sides together.
