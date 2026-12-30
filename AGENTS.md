@@ -6,6 +6,7 @@ Strict no backward compatibility or legacy code path no matter what.
 
 - Backend: Rust (axum + sqlx/SQLite + aws-sdk-s3) at the repo root (`src/`), one binary `s3browser` with `server` and `index` subcommands. Every build, debug included, embeds the frontend (`build.rs` runs `bun run build` → `src/assets.rs`); there is no dev server.
 - Frontend: Vite + React + TypeScript in `frontend/`. Package manager: `bun` (never npm).
+- Container image: `packaging/Dockerfile` packages an already-built binary under `/opt/s3browser` (`versions/<version>`, `current`, `etc`, `var`); it compiles nothing.
 - Search/indexing is documented in `docs/search.md`; preview hardening in `docs/preview-security.md`.
 
 ## Validation commands
@@ -53,6 +54,6 @@ After a frontend change, rerun `cargo run` (or `cargo build`) before checking it
 - The package version lives only in `Cargo.toml`; `frontend/package.json` has no version field. Bump it before running the release workflow, which refuses an existing tag.
 - Error handling: `anyhow` for application errors (main, indexer, S3 helpers), `thiserror` for the typed API error (`AppError` in `src/error.rs`), which always renders `{"error": "...", "code"?: "..."}`; internal/upstream errors return a generic message to clients and log the chain.
 - The API contract (routes, JSON shapes, the `s3browser_auth_token` cookie) is what `frontend/src/services/api/` expects; change both sides together.
-- On-disk state lives in `~/.s3browser` (`src/paths.rs`).
+- On-disk state lives in `~/.s3browser`; in the container image, configuration and secrets are in `/opt/s3browser/etc` and databases in `/opt/s3browser/var` (`src/paths.rs`).
 - Use the async Rust APIs by default.
 - Use `tmp/` for temporary files (gitignored).

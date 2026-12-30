@@ -131,13 +131,26 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push Docker image (using pre-built binary)
+      # packaging/Dockerfile compiles nothing: its context is a release tree.
+      - name: Assemble the Docker build context
         run: |
-          TAG=${{ needs.prepare.outputs.tag }}
-          # Copy binary to build context root for Dockerfile
-          cp target/release/s3browser-linux-${{ matrix.arch }} s3browser
-          docker build --target runtime-prebuilt -t ${{ env.GHCR_IMAGE }}:${TAG}-${{ matrix.arch }} .
-          docker push ${{ env.GHCR_IMAGE }}:${TAG}-${{ matrix.arch }}
+          install -D -m 755 target/release/s3browser-linux-${{ matrix.arch }} \
+            tmp/docker-context/bin/s3browser
+          install -D -m 644 config.toml.example \
+            tmp/docker-context/share/doc/s3browser/config.toml.example
+
+      # The build itself runs the binary, so one that cannot run on the base
+      # image, or is not this version, is never pushed.
+      - name: Build and push Docker image
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          docker build \
+            --file packaging/Dockerfile \
+            --build-arg "VERSION=${TAG#v}" \
+            --tag "${GHCR_IMAGE}:${TAG}-${{ matrix.arch }}" \
+            tmp/docker-context
+          docker push "${GHCR_IMAGE}:${TAG}-${{ matrix.arch }}"
 
   build-macos:
     needs: [prepare, build-frontend]

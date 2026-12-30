@@ -106,7 +106,7 @@ impl Db {
         )
         .execute(&pool)
         .await?;
-        let salt = load_or_create_salt(&pool).await?;
+        let salt = load_or_create_salt(&pool, path).await?;
         let key_source = encryption_key_source.to_string();
         let cipher = tokio::task::spawn_blocking(move || Cipher::new(&key_source, &salt)).await??;
         sqlx::query(
@@ -138,11 +138,11 @@ impl Db {
             pool,
             cipher: Arc::new(cipher),
         };
-        db.verify_encryption_key().await?;
+        db.verify_encryption_key(path).await?;
         Ok(db)
     }
 
-    async fn verify_encryption_key(&self) -> anyhow::Result<()> {
+    async fn verify_encryption_key(&self, path: &Path) -> anyhow::Result<()> {
         let stored: Option<String> =
             sqlx::query_scalar("SELECT value FROM metadata WHERE key = 'key_check'")
                 .fetch_optional(&self.pool)
@@ -154,7 +154,8 @@ impl Db {
             if secrets > 0 {
                 bail!(
                     "Encryption key verification failed: key_check is missing, but encrypted connections exist. \
-                     Use the original encryption key, or delete ~/.s3browser/s3browser.db to start fresh."
+                     Use the original encryption key, or delete {} to start fresh.",
+                    path.display()
                 );
             }
             sqlx::query("INSERT INTO metadata (key, value) VALUES ('key_check', ?)")
@@ -166,7 +167,8 @@ impl Db {
         if self.cipher.decrypt(&stored).ok().as_deref() != Some(KEY_CHECK_CANARY) {
             bail!(
                 "Encryption key mismatch: The current encryption key does not match the one used to initialize \
-                 the database. Use the original key, or delete ~/.s3browser/s3browser.db to start fresh."
+                 the database. Use the original key, or delete {} to start fresh.",
+                path.display()
             );
         }
         Ok(())
@@ -327,7 +329,7 @@ impl Db {
     }
 }
 
-async fn load_or_create_salt(pool: &SqlitePool) -> anyhow::Result<Vec<u8>> {
+async fn load_or_create_salt(pool: &SqlitePool, path: &Path) -> anyhow::Result<Vec<u8>> {
     let stored: Option<String> =
         sqlx::query_scalar("SELECT value FROM metadata WHERE key = 'encryption_salt'")
             .fetch_optional(pool)
@@ -337,8 +339,9 @@ async fn load_or_create_salt(pool: &SqlitePool) -> anyhow::Result<Vec<u8>> {
         if salt.len() != SALT_LENGTH {
             bail!(
                 "Invalid salt length in database: expected {SALT_LENGTH} bytes, got {}. \
-                 The database may be corrupted. Delete ~/.s3browser/s3browser.db to start fresh.",
-                salt.len()
+                 The database may be corrupted. Delete {} to start fresh.",
+                salt.len(),
+                path.display()
             );
         }
         return Ok(salt);
@@ -861,6 +864,10 @@ mod tests {
             .unwrap()
             .to_string();
         assert!(error.starts_with("Encryption key mismatch"), "{error}");
+        assert!(
+            error.contains(&format!("delete {} to", path.display())),
+            "{error}"
+        );
         let db = Db::open(&path, KEY).await.unwrap();
         assert_eq!(db.connections().await.unwrap().len(), 1);
     }

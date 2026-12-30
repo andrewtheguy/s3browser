@@ -172,7 +172,7 @@ pub fn router(state: AppState) -> Router {
 pub async fn run(config: Config, bind: BindAddress) -> anyhow::Result<()> {
     // Fail on bad settings before touching anything on disk.
     config.presigned_url_ttl_options()?;
-    config.paths.ensure_dir()?;
+    config.paths.ensure_state_dir()?;
     let _lock = FileLock::acquire(&config.paths.server_lock())?;
     let state = AppState::new(&config, S3Factory::new().await).await?;
     info!("Database initialized successfully");

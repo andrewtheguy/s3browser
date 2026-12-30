@@ -5,7 +5,8 @@ use clap::{Args, Parser, Subcommand};
 pub const DEFAULT_PORT: u16 = 8170;
 
 /// Settings also come from `S3BROWSER_*` environment variables (a `.env` in
-/// the working directory is loaded first) and `~/.s3browser/config.toml`.
+/// the working directory is loaded first) and `~/.s3browser/config.toml`
+/// (`/opt/s3browser/etc/config.toml` in the container image).
 #[derive(Parser)]
 #[command(
     name = "s3browser",

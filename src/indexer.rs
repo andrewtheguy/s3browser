@@ -140,7 +140,7 @@ struct Pending {
 }
 
 pub async fn run_command(config: Config, args: IndexArgs) -> anyhow::Result<()> {
-    config.paths.ensure_dir()?;
+    config.paths.ensure_state_dir()?;
     let _lock = FileLock::acquire(&config.paths.index_lock())?;
     if args.reset {
         println!("Deleting and recreating the search index database...");

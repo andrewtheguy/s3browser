@@ -46,12 +46,30 @@ Re-run the command to upgrade. Pass a tag (`... | bash -s -- v0.2.0`) for a spec
 ### From Docker
 
 ```bash
-docker run --rm -p 8170:8170 \
-  -v "$HOME/.s3browser:/home/app/.s3browser" \
+docker run -d --name s3browser -p 8170:8170 \
+  -v "$HOME/.s3browser:/opt/s3browser/etc:ro" \
+  -v "$HOME/.s3browser:/opt/s3browser/var" \
   ghcr.io/andrewtheguy/s3browser:latest
 ```
 
-The image runs as a non-root `app` user (UID 1000) with home `/home/app`, and the entrypoint runs `s3browser server --bind :8170`. Mount `~/.s3browser` at `/home/app/.s3browser` so the SQLite DB, encryption key, and login password persist between runs. If your host UID is not 1000, either run with `--user "$(id -u):$(id -g)"` or `chown -R 1000:1000 ~/.s3browser` so the container can write to the mounted volume.
+The image keeps everything under `/opt/s3browser`:
+
+| Path | Contents |
+|------|----------|
+| `etc/` | `login.password`, `encryption.key` and the optional `config.toml` (see [Configuration](#configuration)); only read, and not needed when the `S3BROWSER_*` environment variables supply the settings |
+| `var/` | The SQLite databases and lock files; mount it so they outlive the container |
+| `versions/<version>/` | The release itself: `bin/s3browser` and `share/doc/s3browser/config.toml.example` |
+| `current` | Link to that version |
+
+The command above mounts `~/.s3browser`, which holds both kinds of file outside a container, as both directories; two separate directories work as well.
+
+The image runs as a non-root `app` user (UID 1000). If your host UID is not 1000, either run with `--user "$(id -u):$(id -g)"` or `chown -R 1000:1000 ~/.s3browser` so the container can read `etc` and write to `var`.
+
+The entrypoint is the `s3browser` binary and the default command is `server`, so arguments after the image name are s3browser's own, e.g. `server --bind [::]:8170`. To index a connection in the running container:
+
+```bash
+docker exec s3browser /opt/s3browser/current/bin/s3browser index --connection 1
+```
 
 ### From source
 
@@ -71,7 +89,7 @@ After installing via any of the non-Docker methods above, start the server with:
 s3browser server
 ```
 
-The Docker image runs `s3browser server` as its entrypoint automatically.
+The Docker image runs `s3browser server` by default.
 
 ## Tech Stack
 
@@ -216,7 +234,7 @@ Connections are saved as profiles when you connect:
 
 ## Data Storage
 
-Persistent app data is stored in `~/.s3browser/`:
+Persistent app data is stored in `~/.s3browser/` (in the Docker image, the databases are in `/opt/s3browser/var/` and the other files in `/opt/s3browser/etc/`):
 
 | File | Purpose |
 |------|---------|

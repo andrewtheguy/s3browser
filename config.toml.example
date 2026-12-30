@@ -1,5 +1,6 @@
 # S3 Browser configuration
-# Place this file at ~/.s3browser/config.toml
+# Place this file at ~/.s3browser/config.toml, or in the container image at
+# /opt/s3browser/etc/config.toml (there, read ~/.s3browser below as that etc).
 #
 # Environment variables (and values from a .env file in the working
 # directory) take precedence
